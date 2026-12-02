@@ -41,7 +41,7 @@ function world({ names = NAMES, probe = {}, storage = {}, lang, index = true } =
   const added = { cats: [], streams: {} }; // live categories panel A lists on top of the fixture's (addCategory)
   const routes = [(url, init) => {
     const u = new URL(url);
-    if (u.hostname === "vegetatvv2.duckdns.org") { log.push({ n: "boot" }); return res(200, { ok: true, servers_text: text(list) }); }
+    if (u.hostname === "vegetatvoficial.duckdns.org") { log.push({ n: "boot" }); return res(200, { ok: true, servers_text: text(list) }); }
     if (u.hostname === "raw.githubusercontent.com") {
       log.push({ n: "github", file: u.pathname.split("/").pop() });
       return u.pathname.endsWith("/categories.json") ? res(200, INDEX) : res(404, "");
@@ -491,7 +491,7 @@ function smallWorld({ cats, streams, config } = {}) {
   const one = { url: "http://s1.example", username: "u", password: "p" };
   return installKino({ config, routes: [(url) => {
     const u = new URL(url);
-    if (u.hostname === "vegetatvv2.duckdns.org") return res(200, { ok: true, servers_text: `${one.url}/get.php?username=u&password=p [🇪🇸]` });
+    if (u.hostname === "vegetatvoficial.duckdns.org") return res(200, { ok: true, servers_text: `${one.url}/get.php?username=u&password=p [🇪🇸]` });
     if (u.hostname === "raw.githubusercontent.com") return res(404, "");
     if (u.hostname !== "s1.example") return undefined;
     const action = param(url, "action");
@@ -569,7 +569,7 @@ function ixWorld({ lack = [], pHas = true } = {}) {
   const log = [];
   const routes = [(url, init) => {
     const u = new URL(url);
-    if (u.hostname === "vegetatvv2.duckdns.org") return res(200, { ok: true, servers_text: Object.values(S2).map((s) => `${s.url}/get.php?username=${s.username}&password=${s.password} [${s.name}]`).join("\n") });
+    if (u.hostname === "vegetatvoficial.duckdns.org") return res(200, { ok: true, servers_text: Object.values(S2).map((s) => `${s.url}/get.php?username=${s.username}&password=${s.password} [${s.name}]`).join("\n") });
     if (u.hostname === "raw.githubusercontent.com") return u.pathname.endsWith("/categories.json") ? res(200, INDEX) : res(404, "");
     const n = Object.keys(S2).find((x) => new URL(S2[x].url).hostname === u.hostname);
     if (!n) return undefined;
@@ -656,7 +656,7 @@ test("the health check ends within a screen call with hanging servers and a stal
   const boot = [];
   const routes = [(url, init) => {
     const u = new URL(url);
-    if (u.hostname === "vegetatvv2.duckdns.org") { boot.push(init && init.timeoutMs); return net.request(800).then(() => res(200, { ok: true, servers_text: listText })); }
+    if (u.hostname === "vegetatvoficial.duckdns.org") { boot.push(init && init.timeoutMs); return net.request(800).then(() => res(200, { ok: true, servers_text: listText })); }
     if (u.hostname === "raw.githubusercontent.com") return net.request(600).then(() => (u.pathname.endsWith("/categories.json") ? res(200, INDEX) : res(404, "")));
     if (hanging.has(u.hostname)) return net.request((init && init.timeoutMs) || 15000).then(() => kinoError("timeout", "timed out"));
     return net.request(1200).then(() => res(200, [{ category_id: "1", category_name: "ACCION" }]));

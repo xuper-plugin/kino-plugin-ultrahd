@@ -48,7 +48,7 @@ function world(accounts, { storage = {}, feeds = true, bootHangs = false, meta =
   const routes = [(url, init) => {
     const u = new URL(url);
     const t = net.now();
-    if (u.hostname === "vegetatvv2.duckdns.org") {
+    if (u.hostname === "vegetatvoficial.duckdns.org") {
       const e = { n: "boot", t, timeoutMs: init && init.timeoutMs };
       log.push(e);
       if (bootHangs) return track(e, net.request((init && init.timeoutMs) || 15000).then(() => kinoError("timeout", "the request took too long")));
