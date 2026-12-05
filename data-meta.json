@@ -1,0 +1,134 @@
+{
+ "$comment": "Written by the Home pre-armado job of this repo. This branch is force-pushed on every run with the complete current set; it has no history. Each <path>.v2.enc.json is the compressed copy (feed v2: gzip before sealing) of <path>.enc.json.",
+ "v": 1,
+ "at": 1796473466544,
+ "maxAgeMs": 259200000,
+ "files": {
+  "home/1k7xyod.enc.json": {
+   "builtAt": 1796473260882,
+   "bytes": 226825
+  },
+  "home/1k7xyod.es-419.enc.json": {
+   "builtAt": 1796473303583,
+   "bytes": 229049
+  },
+  "home/1k7xyod.es-419.v2.enc.json": {
+   "builtAt": 1796473303583,
+   "bytes": 58825
+  },
+  "home/1k7xyod.v2.enc.json": {
+   "builtAt": 1796473260882,
+   "bytes": 58421
+  },
+  "home/1sk3gb7.enc.json": {
+   "builtAt": 1796473405625,
+   "bytes": 195085
+  },
+  "home/1sk3gb7.es-419.enc.json": {
+   "builtAt": 1796473459975,
+   "bytes": 197141
+  },
+  "home/1sk3gb7.es-419.v2.enc.json": {
+   "builtAt": 1796473459975,
+   "bytes": 51841
+  },
+  "home/1sk3gb7.v2.enc.json": {
+   "builtAt": 1796473405625,
+   "bytes": 51437
+  },
+  "home/1ykpmip.enc.json": {
+   "builtAt": 1796473341548,
+   "bytes": 192405
+  },
+  "home/1ykpmip.es-419.enc.json": {
+   "builtAt": 1796473344831,
+   "bytes": 193953
+  },
+  "home/1ykpmip.es-419.v2.enc.json": {
+   "builtAt": 1796473344831,
+   "bytes": 54489
+  },
+  "home/1ykpmip.v2.enc.json": {
+   "builtAt": 1796473341548,
+   "bytes": 54329
+  },
+  "home/bp66uf.enc.json": {
+   "builtAt": 1796305090499,
+   "bytes": 276621,
+   "carried": true
+  },
+  "home/bp66uf.es-419.enc.json": {
+   "builtAt": 1796305092064,
+   "bytes": 282133,
+   "carried": true
+  },
+  "home/bp66uf.es-419.v2.enc.json": {
+   "builtAt": 1796305092064,
+   "bytes": 61269,
+   "carried": true
+  },
+  "home/bp66uf.v2.enc.json": {
+   "builtAt": 1796305090499,
+   "bytes": 60701,
+   "carried": true
+  },
+  "home/wag8rx.enc.json": {
+   "builtAt": 1796473171760,
+   "bytes": 229949
+  },
+  "home/wag8rx.es-419.enc.json": {
+   "builtAt": 1796473177916,
+   "bytes": 231993
+  },
+  "home/wag8rx.es-419.v2.enc.json": {
+   "builtAt": 1796473177916,
+   "bytes": 55645
+  },
+  "home/wag8rx.v2.enc.json": {
+   "builtAt": 1796473171760,
+   "bytes": 55405
+  },
+  "live/1k7xyod.enc.json": {
+   "builtAt": 1796473314933,
+   "bytes": 61793
+  },
+  "live/1k7xyod.v2.enc.json": {
+   "builtAt": 1796473314933,
+   "bytes": 11577
+  },
+  "live/1sk3gb7.enc.json": {
+   "builtAt": 1796473465188,
+   "bytes": 39161
+  },
+  "live/1sk3gb7.v2.enc.json": {
+   "builtAt": 1796473465188,
+   "bytes": 7413
+  },
+  "live/1ykpmip.enc.json": {
+   "builtAt": 1796473345544,
+   "bytes": 66533
+  },
+  "live/1ykpmip.v2.enc.json": {
+   "builtAt": 1796473345544,
+   "bytes": 12185
+  },
+  "live/bp66uf.enc.json": {
+   "builtAt": 1796305101216,
+   "bytes": 73265,
+   "carried": true
+  },
+  "live/bp66uf.v2.enc.json": {
+   "builtAt": 1796305101216,
+   "bytes": 7449,
+   "carried": true
+  },
+  "live/wag8rx.enc.json": {
+   "builtAt": 1796473199970,
+   "bytes": 56637
+  },
+  "live/wag8rx.v2.enc.json": {
+   "builtAt": 1796473199970,
+   "bytes": 9173
+  }
+ }
+}
