@@ -1,0 +1,80 @@
+{
+ "$comment": "Written by the Home pre-armado job of this repo. This branch is force-pushed on every run with the complete current set; it has no history. Each <path>.v2.enc.json is the compressed copy (feed v2: gzip before sealing) of <path>.enc.json.",
+ "v": 1,
+ "at": 1797049445134,
+ "maxAgeMs": 259200000,
+ "files": {
+  "home/1ykpmip.enc.json": {
+   "builtAt": 1797049438171,
+   "bytes": 191437
+  },
+  "home/1ykpmip.es-419.enc.json": {
+   "builtAt": 1797049444481,
+   "bytes": 193185
+  },
+  "home/1ykpmip.es-419.v2.enc.json": {
+   "builtAt": 1797049444481,
+   "bytes": 54241
+  },
+  "home/1ykpmip.v2.enc.json": {
+   "builtAt": 1797049438171,
+   "bytes": 53993
+  },
+  "home/9os4p8.enc.json": {
+   "builtAt": 1797049397281,
+   "bytes": 234189
+  },
+  "home/9os4p8.es-419.enc.json": {
+   "builtAt": 1797049403540,
+   "bytes": 234817
+  },
+  "home/9os4p8.es-419.v2.enc.json": {
+   "builtAt": 1797049403540,
+   "bytes": 58493
+  },
+  "home/9os4p8.v2.enc.json": {
+   "builtAt": 1797049397281,
+   "bytes": 58909
+  },
+  "home/itzslz.enc.json": {
+   "builtAt": 1797049427379,
+   "bytes": 264237
+  },
+  "home/itzslz.es-419.enc.json": {
+   "builtAt": 1797049428150,
+   "bytes": 265801
+  },
+  "home/itzslz.es-419.v2.enc.json": {
+   "builtAt": 1797049428150,
+   "bytes": 68593
+  },
+  "home/itzslz.v2.enc.json": {
+   "builtAt": 1797049427379,
+   "bytes": 68301
+  },
+  "live/1ykpmip.enc.json": {
+   "builtAt": 1797049445031,
+   "bytes": 66533
+  },
+  "live/1ykpmip.v2.enc.json": {
+   "builtAt": 1797049445031,
+   "bytes": 12185
+  },
+  "live/9os4p8.enc.json": {
+   "builtAt": 1797049409439,
+   "bytes": 60085
+  },
+  "live/9os4p8.v2.enc.json": {
+   "builtAt": 1797049409439,
+   "bytes": 14057
+  },
+  "live/itzslz.enc.json": {
+   "builtAt": 1797049429790,
+   "bytes": 51789
+  },
+  "live/itzslz.v2.enc.json": {
+   "builtAt": 1797049429790,
+   "bytes": 7789
+  }
+ }
+}
