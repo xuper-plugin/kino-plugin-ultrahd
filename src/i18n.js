@@ -20,6 +20,7 @@ export const TEXTS = Object.freeze({
   close: ["Cerrar", "Close"],
   settings: ["Ajustes", "Settings"],
   recent: ["Continuar viendo", "Continue watching"],
+  featured: ["Destacados", "Featured"],
   live: ["En vivo", "Live"],
   liveCountry: ["Canales de tu país", "Channels from your country"],
   liveSearchHint: ["Buscar un canal", "Search a channel"],

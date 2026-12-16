@@ -1785,6 +1785,7 @@ var TEXTS = Object.freeze({
   close: ["Cerrar", "Close"],
   settings: ["Ajustes", "Settings"],
   recent: ["Continuar viendo", "Continue watching"],
+  featured: ["Destacados", "Featured"],
   live: ["En vivo", "Live"],
   liveCountry: ["Canales de tu pa\xEDs", "Channels from your country"],
   liveSearchHint: ["Buscar un canal", "Search a channel"],
@@ -1844,7 +1845,7 @@ var say = (key, lang, vars) => {
 };
 
 // src/version.js
-var PLUGIN_VERSION = "0.8.10";
+var PLUGIN_VERSION = "0.8.11";
 
 // src/panels.js
 var PANELS_KEY = "panels:v1";
@@ -4987,6 +4988,93 @@ function withFicha(item) {
 // src/logo.js
 var LOGO_DATA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABV0lEQVR4nO3dQZKCMBgFYddzBK/o/dczaxGTAdFuyv7rbQRJvXwHSC7XXfN7u5wu+3b638/w7VFek//h28ClRq/x6gaj9Xd4Yw/TylO8qMpo+QiviGcEhJeTJKBdQHgtVZZAeCFhAgroKCC8ijYBBRRQQDQQXkIevoE8fAN5+Aby8A3k4RvIwzeQh28gD99AHr6BPHwDefgG8ix//9zPprXG335s5U0TUEABBRTQaVcOKKCAAgpIvHJAAQUU0LcCvTIBBRRQQAG9GegUKwcUUEABBSReOaCAAgpIBjT+fjwvVjkK6MDOAQUUUEBuoMI3kIdvIA/fQB6+gTx8A3n4BvLwDeThG8jDN5CHbyAP30AevoE8HW4ySqe/BBRQQAKgjJ7pBBTQUUAZrep0XPJEJ6CNQBlNjmzP6FGjayNGOl08MqKZA32J0Vigy48ms/NSKXx77xNZzB/7TgYOhL71YQAAAABJRU5ErkJggg==";
 
+// src/tvArt.js
+var SCRIM_DOWN = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABAAAAABACAMAAACz1PXOAAAAilBMVEUHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSSLiGveAAAALnRSTlMABgwRFx0jKC40OkBFS1FXXWJobnR5f4WLkZacoqits7m/xcrQ1tzi5+3z+f7/wVStEAAAAN5JREFUeNrt1As2QgEABcDbo4SE/EL+Esr+t9c2nHNnFjEJ0GsE1MoA1MoBUCuHQK2MgVqZALVyBNTKFKiVY6BWToBaOQVqZQbUyhlQK3OgVs6BWrkAauUSqJUFUCtXQK1cA7VyA9TKLVArd0CtLIFauQdq5QGolUegVlZArTwBtfIM1MoLUCuvQK28AbXyDtTKB1Arn0CtrIFa+QJqZQPUyjdQKz9ArfwCtbIFamUH1MofUGsIUEsAIABAAIAAAAEAAgAEAAgAEAAgAEAAgAAAAQACAAQACAAQAPCP7AGUwi0VwR7qHwAAAABJRU5ErkJggg==";
+var SCRIM_RIGHT = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAEACAMAAAA0mIA0AAAAilBMVEUHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSQHDSSLiGveAAAALnRSTlMAAQwXISw3QkxXYm13go2Yoq24w83Y2tzd3+Hi5OXn6ers7e/x8vT19/n6/P3/IHZCjAAAAIZJREFUeNrtzFkCgVAAAMCnSLZQ2Sn77v7XcwCfPps5wITP+/V83G/Xy/l0POzrarfdrFfLxXxWFvl0Ms5Gw0G/l3aTTjuOWuFXFP4kEAgEAoFAIBAIBAKBQCAQCAQCgUAgEAgEAoFAIBAIBAKBQCAQCAQCgUAgEAgEAoFAIBAIBAKBoOnBF57SBgp9IujEAAAAAElFTkSuQmCC";
+
+// src/tvView.js
+var ART = "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-ultrahd/main/assets/";
+var MORE_POSTER = ART + "more-poster.png";
+var MORE_BACKDROP = ART + "more-backdrop.png";
+var TV_INFO_H = 240;
+var NAV_CLEAR = 24;
+var NODE_BUDGET = 520;
+var FILL = { top: 0, left: 0, right: 0, bottom: 0 };
+var HTTPS = /^https:\/\//;
+var KIND = { movie: ["Pel\xEDcula", "Movie"], series: ["Serie", "Series"] };
+var slug = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, "_");
+var count = (n) => Array.isArray(n) ? n.reduce((a, x) => a + count(x), 0) : n && typeof n === "object" ? (n.type ? 1 : 0) + Object.values(n).reduce((a, x) => a + count(x), 0) : 0;
+function tvLine(c) {
+  const [kes, ken] = KIND[c.kind] || KIND.movie;
+  const score = Number(c.rating) > 0 ? "\u2605 " + Number(c.rating).toFixed(1) : "";
+  const year = /^\d{4}$/.test(String(c.year || "")) ? String(c.year) : "";
+  return [[kes, year, score].filter(Boolean).join(" \xB7 "), [ken, year, score].filter(Boolean).join(" \xB7 ")];
+}
+function tvFocusData(c) {
+  const [es, en] = tvLine(c);
+  const backdrop = [c.backdrop, c.image, c.poster].find((u) => typeof u === "string" && HTTPS.test(u));
+  return { ...backdrop ? { backdrop } : {}, title: c.title, titleEn: c.title, subtitle: es, subtitleEn: en, ref: c.ref, kind: c.kind, id: c.id };
+}
+var slim = ({ overview, ...rest }) => rest;
+var slideItem = (s) => ({ id: s.id, ref: s.ref, kind: s.kind, title: s.title, ...s.image ? { poster: s.image, backdrop: s.image } : {} });
+var moreCard = (key, r) => ({
+  type: "titleCard",
+  key: key + "-more",
+  size: "medium",
+  onTap: { go: { browse: { ref: r.ref, title: r.title, titleEn: r.title } } },
+  item: { id: key + "-more", ref: key + "-more", title: "Ver m\xE1s", kind: "movie", poster: MORE_POSTER, backdrop: MORE_BACKDROP }
+});
+function rowNode(key, heading, items, focusOf, { size = "medium", more = null } = {}) {
+  const seen = /* @__PURE__ */ new Set();
+  const cards = items.filter((it) => it && it.id && it.ref && !seen.has(it.id) && seen.add(it.id));
+  if (!cards.length) return null;
+  return { type: "Column", key, gap: 8, children: [
+    { type: "Text", key: key + "-title", style: "h5", bold: true, ...heading },
+    { type: "SingleChildScrollView", key: key + "-row", direction: "horizontal", gap: 12, children: [
+      ...cards.map((it) => ({ type: "titleCard", key: key + "-" + slug(it.id), item: slim(it), size, focusData: focusOf(it) })),
+      ...more ? [more] : []
+    ] }
+  ] };
+}
+function tvBody({ data, recent = [], tail = [] }) {
+  const slides = data && data.slides || [];
+  const rails = (data && data.rails || []).filter((r) => r && Array.isArray(r.items) && r.items.length);
+  const lead = slides[0] || recent[0] || rails[0] && rails[0].items[0] || null;
+  if (!lead) return null;
+  const f = tvFocusData(lead.image ? slideItem(lead) : lead);
+  const back = [
+    ...f.backdrop ? [{ type: "Image", key: "tvBackdrop", url: f.backdrop, fit: "cover", alt: f.title, altEn: f.title, positioned: FILL, focusSlot: "backdrop" }] : [],
+    { type: "Image", key: "tvScrimRight", url: SCRIM_RIGHT, fit: "cover", alt: "", altEn: "", positioned: FILL },
+    { type: "Image", key: "tvScrimDown", url: SCRIM_DOWN, fit: "cover", h: 320, alt: "", altEn: "", positioned: { left: 0, right: 0, bottom: 0, height: 320 } }
+  ];
+  const head = { type: "Column", key: "tvHead", padding: { top: 0, bottom: 0, start: 48, end: 0 }, positioned: { top: 0, left: 0, right: 0, height: TV_INFO_H }, children: [
+    { type: "Spacer", key: "tvHeadTop", h: NAV_CLEAR },
+    { type: "Column", key: "tvHeadText", w: 560, gap: 8, children: [
+      { type: "Text", key: "tvName", style: "h1", bold: true, maxLines: 1, text: f.title, textEn: f.title, focusSlot: "title" },
+      { type: "Text", key: "tvSub", style: "caption", color: "muted", maxLines: 2, text: f.subtitle, textEn: f.subtitleEn, focusSlot: "subtitle" }
+    ] }
+  ] };
+  const rows = [
+    slides.length ? rowNode("tvRail-hero", twin("featured"), slides.map(slideItem), tvFocusData, { size: "large" }) : null,
+    recent.length ? rowNode("tvRail-recent", twin("recent"), recent, tvFocusData) : null,
+    ...rails.map((r) => {
+      const key = "tvRail-" + slug(r.id);
+      return rowNode(key, { text: r.title, textEn: r.title }, r.items, tvFocusData, { more: r.ref ? moreCard(key, r) : null });
+    })
+  ].filter(Boolean);
+  const build = (n2) => [...back, head, {
+    type: "SingleChildScrollView",
+    key: "tvRows",
+    gap: 24,
+    padding: { top: 0, bottom: 24, start: 48, end: 16 },
+    positioned: { top: TV_INFO_H, left: 0, right: 0, bottom: 0 },
+    children: [...rows.slice(0, n2), ...tail]
+  }];
+  let n = rows.length, out = build(n);
+  while (n > 1 && count(out) > NODE_BUDGET) out = build(--n);
+  return out;
+}
+
 // src/screenView.js
 var TAB_IDS = ["home", "movies", "series", "live"];
 var TAB_KEYS = { home: "tabHome", movies: "tabMovies", series: "tabSeries", live: "tabLive" };
@@ -4994,13 +5082,13 @@ var POLL_MS = 1e3;
 var GRID_CAP = 60;
 var MAX_SLIDES = 6;
 var MAX_SLIDE_TEXT = 160;
-var HTTPS = /^https:\/\//;
+var HTTPS2 = /^https:\/\//;
 var PRESS_MS = 3e4;
 function cardOf(item) {
   const out = { id: item.id, ref: item.ref, title: item.title, kind: item.kind };
   const poster = item.poster || item.logo;
-  if (poster && HTTPS.test(poster)) out.poster = poster;
-  if (item.backdrop && HTTPS.test(item.backdrop)) out.backdrop = item.backdrop;
+  if (poster && HTTPS2.test(poster)) out.poster = poster;
+  if (item.backdrop && HTTPS2.test(item.backdrop)) out.backdrop = item.backdrop;
   if (item.adult === true) out.adult = true;
   if (typeof item.rating === "number") out.rating = item.rating;
   if (item.ids) out.ids = item.ids;
@@ -5014,9 +5102,9 @@ function slidesOf(rails) {
   for (const rail2 of rails) {
     for (const item of rail2.items) {
       if (out.length >= MAX_SLIDES) return out;
-      const image = item.backdrop && HTTPS.test(item.backdrop) ? item.backdrop : null;
+      const image = item.backdrop && HTTPS2.test(item.backdrop) ? item.backdrop : null;
       const text2 = typeof item.overview === "string" ? item.overview.trim() : "";
-      if (item.adult === true || seen.has(item.id) || !image || !HTTPS.test(image) || text2 === "") continue;
+      if (item.adult === true || seen.has(item.id) || !image || !HTTPS2.test(image) || text2 === "") continue;
       seen.add(item.id);
       out.push({
         id: item.id,
@@ -5030,7 +5118,7 @@ function slidesOf(rails) {
   }
   return out;
 }
-var slim = (card) => {
+var slim2 = (card) => {
   const { overview, ...rest } = card;
   return rest;
 };
@@ -5131,13 +5219,15 @@ var rail = (r, key, titleProps) => ({
   key,
   ...titleProps || { title: r.title, titleEn: r.title },
   ...r.ref ? { ref: r.ref } : {},
-  items: r.items.map(slim),
+  items: r.items.map(slim2),
   size: "medium"
 });
 var barButton = (key, icon, labelKey, onPressed) => ({ type: "IconButton", key, icon, ...twin(labelKey, "labelText"), ...twin(labelKey, "tooltip"), onPressed });
+var active_ = (tab) => TAB_IDS.includes(tab) ? tab : TAB_IDS[0];
 var REFRESH_MS = 30 * 60 * 1e3;
-function browseView({ tab, data, recent, country, loading, failed, refresh = false, device = "phone" }) {
+function browseView({ tab, data, recent, country, loading, failed, refresh = false, device = "phone", caps = [] }) {
   const tv = device === "tv";
+  const focusTv = tv && Array.isArray(caps) && caps.includes("focusDetails") && active_(tab) !== "live";
   const active = TAB_IDS.includes(tab) ? tab : TAB_IDS[0];
   const body = [];
   const chips = data && data.langs && data.langs.length > 1 && active !== "live" ? langChips(data.langs, data.lang) : null;
@@ -5197,6 +5287,15 @@ function browseView({ tab, data, recent, country, loading, failed, refresh = fal
   } else {
     body.push({ type: "Skeleton", key: "heroSkeleton", shape: "block", height: { compact: 200, expanded: 320 } }, railSkeleton(1), railSkeleton(2), railSkeleton(3));
   }
+  let stack = null, top = [];
+  if (focusTv && data) {
+    const tail = [];
+    if (active === "home" && country.length > 0) tail.push(roundRail(country, "country", twin("liveCountry", "text")));
+    if (data.hasMore && active !== "home") tail.push({ type: "ElevatedButton", key: "moreCats", ...twin("more", "labelText"), icon: "expand_more", onPressed: "more" });
+    if (data.partial) tail.push({ type: "MaterialBanner", key: "partialRows", role: "warning", ...twin("partial"), action: { ...twin("retry", "label"), onTap: "retry" } });
+    stack = tvBody({ data, recent: active === "home" ? recent : [], tail });
+    if (stack) top = body.filter((n) => n.key === "chipsCat" || n.key === "langChips" || n.key === "catSheet").map((n) => n.key === "catSheet" ? n : { ...n, padding: { x: 48, y: 4 } });
+  }
   return {
     type: "Scaffold",
     appBar: {
@@ -5216,7 +5315,7 @@ function browseView({ tab, data, recent, country, loading, failed, refresh = fal
     ...tv ? {} : { floatingActionButton: { type: "FloatingActionButton", key: "searchFab", icon: "search", ...twin("search", "tooltip"), onPressed: "openSearch" } },
     body: { type: "Column", key: "page", children: [
       ...tv ? [] : [{ type: "Column", key: "tabsRow", padding: { compact: 0, expanded: 24 }, children: [tabBar(active)] }],
-      { type: "SingleChildScrollView", key: "browse-" + active, flex: 1, children: [{ type: "Column", padding: { compact: 12, expanded: 24 }, gap: 16, children: body }] }
+      ...stack ? [...top, { type: "Stack", key: "tvBrowse-" + active, flex: 1, children: stack }] : [{ type: "SingleChildScrollView", key: "browse-" + active, flex: 1, children: [{ type: "Column", padding: { compact: 12, expanded: 24 }, gap: 16, children: body }] }]
     ] },
     ...loading ? { every: { ms: POLL_MS, event: "tick" } } : refresh ? { every: { ms: REFRESH_MS, event: "hrefresh" } } : {}
   };
@@ -5250,7 +5349,7 @@ function searchView({ query, status, items, enriching = false, partial = false, 
     body.push({ type: "MaterialBanner", key: "searchFailed", role: "error", ...twin("searchFailed"), action: { ...twin("retry", "label"), onTap: "sretry" } });
   } else if (status === "done" && items) {
     if (items.length === 0) body.push({ type: "Text", ...twin("noResults", "text"), color: "muted" });
-    else body.push({ type: "titleGrid", key: "results", columns: { compact: 3, expanded: 6 }, items: items.slice(0, GRID_CAP).map(slim) });
+    else body.push({ type: "titleGrid", key: "results", columns: { compact: 3, expanded: 6 }, items: items.slice(0, GRID_CAP).map(slim2) });
     if (partial) body.push({ type: "Text", ...twin("searchPartial", "text"), style: "caption", color: "muted" });
   } else if (status !== "idle") {
     body.push(gridSkeleton());
@@ -5529,8 +5628,8 @@ function writeTabSnap(tab, lang, slides, rails) {
     if (!rails || !rails.length) return;
     for (const maxRails of [rails.length, 10, 8, 6]) {
       for (let per = 10; per >= 5; per -= 2) {
-        const slim2 = { v: SNAP_V, slides: (slides || []).slice(0, FEATURED).map(slimCard), rails: rails.slice(0, maxRails).map((r) => slimRail(r, per)) };
-        const text2 = JSON.stringify(slim2);
+        const slim3 = { v: SNAP_V, slides: (slides || []).slice(0, FEATURED).map(slimCard), rails: rails.slice(0, maxRails).map((r) => slimRail(r, per)) };
+        const text2 = JSON.stringify(slim3);
         if (jsonSize(text2) <= SNAP_MAX) {
           put(snapKey(tab, lang), text2);
           return;
@@ -5956,7 +6055,8 @@ function mainView(ctx) {
     failed: !data && failed,
     // Con una pestaña del feed a la vista (Inicio/Películas/Series), se re-baja cada 30 min por si el Action publicó uno nuevo.
     refresh: tab !== "live" && homeFeedData.has(lang),
-    device: ctx.device
+    device: ctx.device,
+    caps: ctx.caps
   });
 }
 async function screen(ctx) {
@@ -6388,7 +6488,7 @@ async function section2(arg) {
 // src/door.js
 var CATALOG_MAX = 40;
 var OVERVIEW_MAX = 300;
-var HTTPS2 = /^https:\/\//;
+var HTTPS3 = /^https:\/\//;
 function catalogItems(found2) {
   const out = [];
   const list = Array.isArray(found2) ? found2 : found2 && Array.isArray(found2.items) ? found2.items : [];
@@ -6396,8 +6496,8 @@ function catalogItems(found2) {
     if (out.length >= CATALOG_MAX) break;
     if (!it || typeof it.id !== "string" || !it.id || typeof it.ref !== "string" || !it.ref || typeof it.title !== "string" || !it.title) continue;
     const item = { id: it.id, ref: it.ref, title: it.title, kind: typeof it.kind === "string" && it.kind ? it.kind : "movie" };
-    if (typeof it.poster === "string" && HTTPS2.test(it.poster)) item.poster = it.poster;
-    if (typeof it.backdrop === "string" && HTTPS2.test(it.backdrop)) item.backdrop = it.backdrop;
+    if (typeof it.poster === "string" && HTTPS3.test(it.poster)) item.poster = it.poster;
+    if (typeof it.backdrop === "string" && HTTPS3.test(it.backdrop)) item.backdrop = it.backdrop;
     if (it.year !== void 0 && it.year !== null && String(it.year)) item.year = String(it.year);
     if (typeof it.overview === "string" && it.overview.trim()) item.overview = it.overview.trim().slice(0, OVERVIEW_MAX);
     const tmdb = it.ids && Number.isInteger(it.ids.tmdb) ? it.ids.tmdb : Number.isInteger(it.tmdb) ? it.tmdb : 0;

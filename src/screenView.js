@@ -2,6 +2,7 @@
 import { twin } from "./i18n.js";
 import { LOGO_DATA } from "./logo.js";
 import { langLabel } from "./names.js";
+import { tvBody } from "./tvView.js";
 
 export const TAB_IDS = ["home", "movies", "series", "live"];
 const TAB_KEYS = { home: "tabHome", movies: "tabMovies", series: "tabSeries", live: "tabLive" };
@@ -123,9 +124,12 @@ const barButton = (key, icon, labelKey, onPressed) => ({ type: "IconButton", key
  * `data`: { slides, rails } del tab activo o null. `recent`: tarjetas. `country`: tarjetas de la fila de tu país.
  * `loading`: algo falta por cargar (el temporizador solo corre entonces). `failed`: el tab activo no cargó.
  */
+const active_ = (tab) => (TAB_IDS.includes(tab) ? tab : TAB_IDS[0]);
 const REFRESH_MS = 30 * 60 * 1000; // en una sesión larga, el Home del feed se vuelve a bajar cada 30 min
-export function browseView({ tab, data, recent, country, loading, failed, refresh = false, device = "phone" }) {
+export function browseView({ tab, data, recent, country, loading, failed, refresh = false, device = "phone", caps = [] }) {
   const tv = device === "tv";
+  // A TV with Kino's focusDetails: the focused title's backdrop, name and line, and rows of titleCards (src/tvView.js).
+  const focusTv = tv && Array.isArray(caps) && caps.includes("focusDetails") && active_(tab) !== "live";
   const active = TAB_IDS.includes(tab) ? tab : TAB_IDS[0];
   const body = [];
   const chips = data && data.langs && data.langs.length > 1 && active !== "live" ? langChips(data.langs, data.lang) : null;
@@ -173,6 +177,17 @@ export function browseView({ tab, data, recent, country, loading, failed, refres
   } else {
     body.push({ type: "Skeleton", key: "heroSkeleton", shape: "block", height: { compact: 200, expanded: 320 } }, railSkeleton(1), railSkeleton(2), railSkeleton(3));
   }
+  // On a focus TV with titles: the chips/category row and its sheet stay above; the rows go in the Stack, with the country's
+  // channels, «Cargar más categorías» and the warning after them.
+  let stack = null, top = [];
+  if (focusTv && data) {
+    const tail = [];
+    if (active === "home" && country.length > 0) tail.push(roundRail(country, "country", twin("liveCountry", "text")));
+    if (data.hasMore && active !== "home") tail.push({ type: "ElevatedButton", key: "moreCats", ...twin("more", "labelText"), icon: "expand_more", onPressed: "more" });
+    if (data.partial) tail.push({ type: "MaterialBanner", key: "partialRows", role: "warning", ...twin("partial"), action: { ...twin("retry", "label"), onTap: "retry" } });
+    stack = tvBody({ data, recent: active === "home" ? recent : [], tail });
+    if (stack) top = body.filter((n) => n.key === "chipsCat" || n.key === "langChips" || n.key === "catSheet").map((n) => (n.key === "catSheet" ? n : { ...n, padding: { x: 48, y: 4 } }));
+  }
   return {
     type: "Scaffold",
     appBar: {
@@ -189,7 +204,8 @@ export function browseView({ tab, data, recent, country, loading, failed, refres
     ...(tv ? {} : { floatingActionButton: { type: "FloatingActionButton", key: "searchFab", icon: "search", ...twin("search", "tooltip"), onPressed: "openSearch" } }),
     body: { type: "Column", key: "page", children: [
       ...(tv ? [] : [{ type: "Column", key: "tabsRow", padding: { compact: 0, expanded: 24 }, children: [tabBar(active)] }]),
-      { type: "SingleChildScrollView", key: "browse-" + active, flex: 1, children: [{ type: "Column", padding: { compact: 12, expanded: 24 }, gap: 16, children: body }] },
+      ...(stack ? [...top, { type: "Stack", key: "tvBrowse-" + active, flex: 1, children: stack }]
+        : [{ type: "SingleChildScrollView", key: "browse-" + active, flex: 1, children: [{ type: "Column", padding: { compact: 12, expanded: 24 }, gap: 16, children: body }] }]),
     ] },
     ...(loading ? { every: { ms: POLL_MS, event: "tick" } } : refresh ? { every: { ms: REFRESH_MS, event: "hrefresh" } } : {}),
   };

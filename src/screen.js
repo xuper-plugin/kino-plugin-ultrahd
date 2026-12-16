@@ -589,7 +589,7 @@ function mainView(ctx) {
     loading: pendingUnit(state, tab, ctx.device) !== null, failed: !data && failed,
     // Con una pestaña del feed a la vista (Inicio/Películas/Series), se re-baja cada 30 min por si el Action publicó uno nuevo.
     refresh: tab !== "live" && homeFeedData.has(lang),
-    device: ctx.device,
+    device: ctx.device, caps: ctx.caps,
   });
 }
 
