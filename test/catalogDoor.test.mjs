@@ -5,9 +5,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { installKino, fresh } from "./helpers/fake-kino.mjs";
 
-test("the manifest provides the catalog door from apiVersion 20 and plugin.js exports proto_catalog_search", () => {
+test("the manifest provides the catalog door (apiVersion 35: in the manifest itself) and plugin.js exports proto_catalog_search", () => {
   const m = JSON.parse(readFileSync(new URL("../kino-plugin.json", import.meta.url)));
-  const p = m.enhancements["20"].provides;
+  assert.equal(m.enhancements, undefined, "apiVersion 35 needs no enhancements: Kino ignores one at or below it");
+  assert.ok(m.capabilities.includes("screen") && m.screen && m.settings.some((s) => s.key === "homeCountry"), "the screen and its settings are in the manifest");
+  const p = m.provides;
   assert.deepEqual(Object.keys(p), ["catalog"]);
   assert.deepEqual(Object.keys(p.catalog.calls), ["search"]);
   assert.deepEqual(p.catalog.calls.search.in, { q: "string", type: "string?" });
