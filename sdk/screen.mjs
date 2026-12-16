@@ -5,8 +5,9 @@
 // invalid node, style value, action or field is dropped with a reason. Like panel.mjs it reads the answer the way org.json
 // does (the answer crosses to Kino as JSON), and like the Kotlin it walks a JSON object's keys SORTED wherever the walk
 // can log, so the lines come out in the same order. plugins/sdk/test/screen-cases.json is the case table both sides share.
-import { contract, isUserServer, javaDouble, screenGoOf, screenItems, titleByIdsOf, urlGoOf, copyGoOf, liveChannelGoOf, useThemeGoOf, setExperienceGoOf, installPluginGoOf } from "./contract.mjs";
-import { badgeOf, cappedLog, colorHint, httpsImage, panelAccentOf, panelMessageOf, panelPlayerOf, panelRefreshOf, panelTabsOf } from "./panel.mjs";
+import { contract, imageRefOf, imageVerdict, isUserServer, javaDouble, screenGoOf, screenItems, titleByIdsOf, urlGoOf, copyGoOf, liveChannelGoOf, useThemeGoOf, setExperienceGoOf, installPluginGoOf, pluginGoOf, applyImageThemeGoOf, episodeGoOf } from "./contract.mjs";
+import { badgeOf, cappedLog, colorHint, panelAccentOf, panelMessageOf, panelPlayerOf, panelRefreshOf, panelTabsOf } from "./panel.mjs";
+import { streamRequestOf } from "./protocol.mjs";
 
 // ---------- limits and name tables (ScreenLimits, ScreenWidgets; numbers come from the contract file) ----------
 
@@ -31,6 +32,59 @@ const PRESS_FIELDS = ["onTap", "onLongPress", "onSubmit", "onTrailingTap"];
 /** An image's `data:` url: a base64 png, jpeg, webp or gif (never svg), at most this many characters. */
 const DATA_IMAGE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
 const DATA_IMAGE_MAX_CHARS = 200000;
+/**
+ * PluginScreenOutput.picture: a screen picture's address (an image's url, a heroCard's image and logo, a CircleAvatar's image; a
+ * title's poster and backdrop go through screenItems) by a poster's rule exactly (imageVerdict with no server of the person's: http
+ * or https on a public host, never the home network, a private or reserved IP address, a local name nor, over http, a name without
+ * a dot), else "". Additive, no new apiVersion (contract.manifest.screen.httpImages, kino.screen.httpImages): https only before.
+ * Its headers still go only with an https one (imageHeaders).
+ */
+function screenPicture(raw, imageRefs = false) {
+  // imageSource: a `{ source: "plugin", handle }` is a picture only for a plugin that serves images (kept as the kit keeps a classic ref).
+  if (imageRefs && raw !== null && typeof raw === "object") return imageRefOf(raw) || "";
+  return imageVerdict(typeof raw === "string" ? raw : "", []).url;
+}
+
+/** An image's `headers` (PluginScreenOutput.imageHeaders): a Referer must be an https address. */
+const HTTPS_REFERER = /^https:\/\/[^\s/?#]+\S*$/;
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * PluginScreenOutput.imageHeaders: an image's `headers` as Kino keeps them. Only the names in the contract, each a text of 1 to
+ * `maxChars` characters with no control character, a Referer an https address; the rest is dropped, logged. A picture held in the
+ * node (`data:`) or asked over http takes none. Whether the picture's host is one the plugin declared is decided when the picture is drawn.
+ */
+function imageHeaders(o, url, log) {
+  const raw = o[S.imageHeaders.field];
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) { log("screen: image headers is not an object, ignored"); return {}; }
+  if (typeof url !== "string" || !url.startsWith("https://")) { log("screen: image headers without an https url, ignored"); return {}; }
+  return parseImageHeaders(raw, log);
+}
+
+/** PluginScreenOutput.nodeImageHeaders: a composite node's `headers` (heroCard, titleRail, titleGrid, titleCard), the same rules for every picture of the node. */
+function nodeImageHeaders(o, log) {
+  const raw = o[S.imageHeaders.field];
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) { log("screen: image headers is not an object, ignored"); return {}; }
+  return parseImageHeaders(raw, log);
+}
+
+function parseImageHeaders(raw, log) {
+  const out = {};
+  for (const key of Object.keys(raw)) {
+    const name = S.imageHeaders.names.find((n) => n.toLowerCase() === key.toLowerCase());
+    if (!name) { log(`screen: image header ${fmt(key)} is not Referer or User-Agent, dropped`); continue; }
+    const v = raw[key];
+    if (typeof v !== "string" || v === "" || v.length > S.imageHeaders.maxChars || CONTROL_CHAR.test(v)) {
+      log(`screen: image header ${name} is not a text of 1 to ${S.imageHeaders.maxChars} characters, dropped`);
+      continue;
+    }
+    if (name === "Referer" && !HTTPS_REFERER.test(v)) { log("screen: image header Referer is not an https address, dropped"); continue; }
+    out[name] = v;
+  }
+  return out;
+}
 /** Every field a screen answer may carry (ScreenLimits.ANSWER_FIELDS); `ui` since Task 7i-2. */
 const ANSWER_KEYS = S.answerFields;
 /** A declared pop-up's `onClose` (Task 7i-2): ScreenLimits.POPUP_ON_CLOSE. */
@@ -46,6 +100,8 @@ const ACCORDION = "accordion";
 const STEPS = "steps";
 /** apiVersion 19: a Scaffold's `onBack` and an AppBar's `mergeWithKinoBar` (ScreenLimits.SCAFFOLD_ON_BACK, APP_BAR_MERGE). */
 const SCAFFOLD_ON_BACK = contract.manifest.screen.scaffold.onBackField;
+/** apiVersion 35: the root Scaffold's `immersive` (ScreenLimits.SCAFFOLD_IMMERSIVE). */
+const SCAFFOLD_IMMERSIVE = contract.manifest.screen.scaffoldImmersive.field;
 const APP_BAR_MERGE = contract.manifest.screen.scaffold.mergeField;
 
 /** apiVersion 17: full-screen pages (PluginScreenOutput's PAGES); its place lives in `state.inputs`, addressed by its key. */
@@ -226,7 +282,7 @@ const fits = (o) => bytes(o) <= LIMITS.maxStateBytes;
 
 const KOTLIN_SPACE = /[\p{Zs}\p{Zl}\p{Zp}\t\n\u000B\f\r\u001C-\u001F]/u;
 /** Kotlin's String.trim(): Kotlin's whitespace at both ends (U+FEFF is not one; U+001C..U+001F are). */
-function kotlinTrim(s) {
+export function kotlinTrim(s) {
   let a = 0;
   let b = s.length;
   while (a < b && KOTLIN_SPACE.test(s[a])) a++;
@@ -433,8 +489,9 @@ export function fitTableRow(cells, count) {
 class Reader {
   // [limits]: the tree's depth and node limits (the screen's, or the player panel's: Task 8i) and whether it is read for the
   // panel (its notDrawn widgets dropped).
-  constructor(lang, widgets, log, allowSeries = true, settings = null, { maxDepth = LIMITS.maxDepth, maxNodes = LIMITS.maxNodes, inPanel = false, apiVersion = contract.manifest.screen.goInstallPlugin.apiVersion } = {}) {
+  constructor(lang, widgets, log, allowSeries = true, settings = null, { maxDepth = LIMITS.maxDepth, maxNodes = LIMITS.maxNodes, inPanel = false, apiVersion = contract.manifest.screen.goInstallPlugin.apiVersion, imageRefs = false } = {}) {
     this.apiVersion = apiVersion;
+    this.imageRefs = imageRefs;
     this.maxDepth = maxDepth;
     this.maxNodes = maxNodes;
     this.inPanel = inPanel;
@@ -769,7 +826,69 @@ class Reader {
       if (typeof v !== "boolean") this.log(`screen: ${type} canRequestFocus ${fmt(v)} is not true or false, ignored`);
       else canRequestFocus = v;
     }
-    return { autofocus, selected, badge, tooltip, ...(loading ? { loading } : {}), ...(enabledAt !== null ? { enabledAt } : {}), ...(canRequestFocus ? { canRequestFocus } : {}) };
+    // apiVersion 35, focusDetails: `focusData` on a node that takes focus, `focusSlot` on the image, text or button that shows it
+    // (PluginScreenOutput.sharedProps; both kept on the node only when valid).
+    const FD = S.focusDetails;
+    let focusData = null;
+    if (given(FD.dataField)) {
+      const focusable = type !== "qr" && (SH.focusableWidgets.includes(type) || base.onTap !== null || base.onLongPress !== null);
+      if (!focusable) this.log(`screen: ${type} focusData works only on a node that takes focus, ignored`);
+      else focusData = this.focusDataOf(o[FD.dataField], type);
+    }
+    let focusSlot = null;
+    if (given(FD.slotField)) {
+      const raw = o[FD.slotField];
+      const want = typeof raw === "string" && Object.prototype.hasOwnProperty.call(FD.slots, raw) ? FD.slots[raw] : undefined;
+      if (want === undefined) this.log(`screen: ${type} focusSlot ${fmt(raw)} is not one of ${Object.keys(FD.slots).join(", ")}, ignored`);
+      else if (want !== type) this.log(`screen: ${type} focusSlot "${raw}" works only on a ${want}, ignored`);
+      else focusSlot = raw;
+    }
+    return { autofocus, selected, badge, tooltip, ...(loading ? { loading } : {}), ...(enabledAt !== null ? { enabledAt } : {}), ...(canRequestFocus ? { canRequestFocus } : {}), ...(focusData ? { focusData } : {}), ...(focusSlot ? { focusSlot } : {}) };
+  }
+
+  /** A node's `focusData` (PluginScreenOutput.focusDataOf): each field checked on its own, a bad one dropped (logged); null when nothing is left. */
+  focusDataOf(raw, type) {
+    if (!isObj(raw)) { this.log(`screen: ${type} focusData is not an object, ignored`); return null; }
+    const FD = S.focusDetails;
+    const out = {};
+    if (!absent(raw.backdrop)) {
+      const url = screenPicture(raw.backdrop, this.imageRefs);
+      if (url) out.backdrop = url;
+      else this.log(`screen: ${type} focusData backdrop is not a picture address, dropped`);
+    }
+    if (!absent(raw.logo)) {
+      const url = screenPicture(raw.logo, this.imageRefs);
+      if (url) out.logo = url;
+      else this.log(`screen: ${type} focusData logo is not a picture address, dropped`);
+    }
+    const text = (name, max) => {
+      const v = raw[name];
+      if (absent(v)) return;
+      if (typeof v !== "string") { this.log(`screen: ${type} focusData ${name} is not a text, dropped`); return; }
+      const t = kotlinTrim(localized(raw, name, this.lang));
+      if (t === "") return;
+      if (t.length > max) { this.log(`screen: ${type} focusData ${name} is over ${max} characters, cut`); out[name] = t.slice(0, max); }
+      else out[name] = t;
+    };
+    text("title", FD.maxTitleChars);
+    text("subtitle", FD.maxSubtitleChars);
+    if (!absent(raw.ref)) {
+      if (typeof raw.ref === "string" && raw.ref !== "" && raw.ref.length <= LIMITS.maxRefChars) out.ref = raw.ref;
+      else this.log(`screen: ${type} focusData ref must be 1 to ${LIMITS.maxRefChars} characters, dropped`);
+    }
+    if (!absent(raw.kind)) {
+      if (typeof raw.kind === "string" && S.goKinds.includes(raw.kind)) { if (out.ref !== undefined) out.kind = raw.kind; }
+      else this.log(`screen: ${type} focusData kind ${fmt(raw.kind)} is not ${S.goKinds.join(", ")}, dropped`);
+    }
+    if (!absent(raw.id)) {
+      if (typeof raw.id === "string" && ID.test(raw.id)) { if (out.ref !== undefined) out.id = raw.id; }
+      else this.log(`screen: ${type} focusData id ${GO_BAD_ID}, dropped`);
+    }
+    if (!absent(raw.adult)) {
+      if (typeof raw.adult === "boolean") { if (raw.adult && out.ref !== undefined) out.adult = true; }
+      else this.log(`screen: ${type} focusData adult ${fmt(raw.adult)} is not true or false, ignored`);
+    }
+    return Object.keys(out).length === 0 ? null : out;
   }
 
   /** What one pass over a node's own fields read: the style, the actions and the widget's builder. */
@@ -945,29 +1064,41 @@ class Reader {
           else if (o.url.length > DATA_IMAGE_MAX_CHARS) this.log(`screen: image data: url is over ${DATA_IMAGE_MAX_CHARS} characters, ignored`);
           else inline = o.url;
         }
-        let url = inline || httpsImage(o, []);
+        let url = inline || screenPicture(o.url, this.imageRefs);
         if (!url) {
-          if (!hasFallback) return fail("url is not https on a public host");
-          if (present(o, "url")) this.log("screen: image url is not https on a public host, its fallback drawn");
+          if (!hasFallback) return fail("url is not http or https on a public host");
+          if (present(o, "url")) this.log("screen: image url is not http or https on a public host, its fallback drawn");
           url = "";
         }
-        let aspect = null;
-        if (present(o, "aspect")) {
-          const free = typeof o.aspect === "string" ? /^(\d{1,5}(?:\.\d{1,3})?):(\d{1,5}(?:\.\d{1,3})?)$/.exec(o.aspect) : null;
-          const r = free ? Number(free[1]) / Number(free[2]) : NaN;
-          if (ASPECTS.includes(o.aspect)) aspect = o.aspect;
-          else if (Number.isFinite(r) && r >= 0.2 && r <= 5) aspect = o.aspect;
-          else this.log(`screen: image aspect ${fmt(o.aspect)} is not 16:9, 2:3, 1:1, banner or w:h between 0.2 and 5, dropped`);
-        }
+        const aspect = this.aspectOf(o, type);
         const alt = t("alt");
+        const headers = imageHeaders(o, url, (m) => this.log(m));
         return (k) => {
           let fallback = null;
           if (k && hasFallback) {
             this.inFallback++;
             try { fallback = this.node(fallbackJson, depth + 1); } finally { this.inFallback--; }
           }
-          return { url, aspect, alt, fallback };
+          return { url, aspect, alt, fallback, headers };
         };
+      }
+      case "video": {
+        const V = S.video;
+        if (this.apiVersion < V.apiVersion) return fail(`needs apiVersion ${V.apiVersion}`);
+        if (typeof o.key !== "string" || !ID.test(o.key)) return fail("needs a key");
+        if (this.answerBody > 0 || (this.inPopupBody ?? 0) > 0) return fail("is not drawn in a pop-up");
+        if ((this.videos ?? 0) >= V.maxPerScreen) { this.log(`screen: more than ${V.maxPerScreen} video, dropped`); return null; }
+        const src = opt(o, "source");
+        let source = null;
+        if (!absent(src)) {
+          const keys = isObj(src) ? Object.keys(src) : [];
+          const [kind, max] = keys[0] === "channel" ? ["channel", V.channelMax] : ["ref", V.refMax];
+          const v = keys.length === 1 && keys[0] === kind ? src[kind] : null;
+          if (typeof v !== "string" || v === "" || v.length > max) return fail("source must be exactly one of {channel} or {ref}, a non-empty string");
+          source = { [kind]: v };
+        }
+        const aspect = this.aspectOf(o, type);
+        return (k) => { if (k) this.videos = (this.videos ?? 0) + 1; return { source, aspect }; };
       }
       case "icon": {
         const name = opt(o, "name");
@@ -1114,7 +1245,8 @@ class Reader {
         if (item === undefined) return fail("needs a valid item");
         const size = this.cardSize(o, type);
         // No tap of its own (or an invalid one, logged): the title's page, inside this plugin.
-        return () => ({ item, size, defaultTap: { ui: [], event: null, go: { title: { ref: item.ref, kind: item.kind, id: item.id } } } });
+        const headers = nodeImageHeaders(o, (m) => this.log(m));
+        return () => ({ item, size, headers, defaultTap: { ui: [], event: null, go: { title: { ref: item.ref, kind: item.kind, id: item.id } } } });
       }
       case "titleRail": case "titleGrid": {
         let title = "";
@@ -1131,7 +1263,8 @@ class Reader {
         const paging = this.paging(o, type, flatHere ? LIMITS.maxFlatTitles : LIMITS.maxListItems);
         if (type === "titleGrid") {
           const columns = this.int(o, type, "columns", 1, LIMITS.maxGridColumns, TITLE_GRID_COLUMNS);
-          return () => ({ items, columns, paging });
+          const headers = nodeImageHeaders(o, (m) => this.log(m));
+          return () => ({ items, columns, paging, headers });
         }
         let more = null;
         const r = opt(o, "ref");
@@ -1140,7 +1273,8 @@ class Reader {
           else this.log(`screen: titleRail ref must be 1 to ${LIMITS.maxRefChars} characters, dropped`);
         }
         const size = this.cardSize(o, type);
-        return () => ({ title, items, more, size, paging });
+        const headers = nodeImageHeaders(o, (m) => this.log(m));
+        return () => ({ title, items, more, size, paging, headers });
       }
       case "banner": {
         const text = t("text");
@@ -1172,17 +1306,18 @@ class Reader {
         let image = null;
         const i = opt(o, "image");
         if (!absent(i)) {
-          image = httpsImage({ url: typeof i === "string" ? i : "" }, []) || null;
-          if (image === null) this.log("screen: heroCard image is not https on a public host, dropped");
+          image = screenPicture(i, this.imageRefs) || null;
+          if (image === null) this.log("screen: heroCard image is not http or https on a public host, dropped");
         }
-        // Additive: a title's logo (a public https picture) drawn where the title's text is, when it loads.
+        // Additive: a title's logo (a public picture) drawn where the title's text is, when it loads.
         let logo = null;
         const lg = opt(o, "logo");
         if (!absent(lg)) {
-          logo = httpsImage({ url: typeof lg === "string" ? lg : "" }, []) || null;
-          if (logo === null) this.log("screen: heroCard logo is not https on a public host, dropped");
+          logo = screenPicture(lg, this.imageRefs) || null;
+          if (logo === null) this.log("screen: heroCard logo is not http or https on a public host, dropped");
         }
-        return (k) => ({ title, text, image, logo, buttons: k ? this.heroButtons(o, depth) : [] });
+        const headers = nodeImageHeaders(o, (m) => this.log(m));
+        return (k) => ({ title, text, image, logo, headers, buttons: k ? this.heroButtons(o, depth) : [] });
       }
       case POPUP: {
         const kind = opt(o, "kind");
@@ -1374,8 +1509,8 @@ class Reader {
         const F = S.flutterNodes;
         let image = "";
         if (present(o, "image")) {
-          image = httpsImage({ url: typeof o.image === "string" ? o.image : "" }, []) || "";
-          if (image === "") this.log("screen: avatar image is not https on a public host, its initials drawn");
+          image = screenPicture(o.image, this.imageRefs);
+          if (image === "") this.log("screen: avatar image is not http or https on a public host, its initials drawn");
         }
         let text = t("text");
         if (text.length > F.avatarMaxTextChars) { text = text.slice(0, F.avatarMaxTextChars); this.log(`screen: avatar text is over ${F.avatarMaxTextChars} characters, cut`); }
@@ -1459,9 +1594,10 @@ class Reader {
         if (!isObj(opt(o, "body"))) return fail("needs a body");
         if (has(o, "children")) this.log("screen: scaffold takes body, not children, ignored");
         const onBack = this.scaffoldOnBack(o);
+        const immersive = this.scaffoldImmersive(o);
         return (k) => (k
-          ? { appBar: this.scaffoldSlot(o, "appBar", depth), body: this.scaffoldSlot(o, "body", depth), fab: this.scaffoldSlot(o, "floatingActionButton", depth), bottomBar: this.scaffoldSlot(o, "bottomNavigationBar", depth), onBack }
-          : { appBar: null, body: null, fab: null, bottomBar: null, onBack });
+          ? { appBar: this.scaffoldSlot(o, "appBar", depth), body: this.scaffoldSlot(o, "body", depth), fab: this.scaffoldSlot(o, "floatingActionButton", depth), bottomBar: this.scaffoldSlot(o, "bottomNavigationBar", depth), onBack, ...(immersive ? { immersive } : {}) }
+          : { appBar: null, body: null, fab: null, bottomBar: null, onBack, ...(immersive ? { immersive } : {}) });
       }
       case "appBar": {
         if (this.mySlot !== "appBar") return fail("only as a Scaffold's appBar");
@@ -1533,6 +1669,16 @@ class Reader {
       }
       default: return fail("is not read by this Kino");
     }
+  }
+
+  /** An image's or video's `aspect` (PluginScreenOutput.aspectOf): a named one or a free `w:h` between 0.2 and 5, as written; else null, logged. */
+  aspectOf(o, type) {
+    if (!present(o, "aspect")) return null;
+    const free = typeof o.aspect === "string" ? /^(\d{1,5}(?:\.\d{1,3})?):(\d{1,5}(?:\.\d{1,3})?)$/.exec(o.aspect) : null;
+    const r = free ? Number(free[1]) / Number(free[2]) : NaN;
+    if (ASPECTS.includes(o.aspect) || (Number.isFinite(r) && r >= 0.2 && r <= 5)) return o.aspect;
+    this.log(`screen: ${type} aspect ${fmt(o.aspect)} is not 16:9, 2:3, 1:1, banner or w:h between 0.2 and 5, dropped`);
+    return null;
   }
 
   /** [read] with the counter [name] (inRepeat, inPopupBody, inSlot) raised. */
@@ -1958,7 +2104,7 @@ class Reader {
       if (!this.titlesLogged) { this.titlesLogged = true; this.log(`screen: more than ${LIMITS.maxTitles} titles, the rest dropped`); }
       out = [];
     } else {
-      let read = screenItems(Array.isArray(raw) ? raw : [raw], max, (line) => this.log(`screen: ${type} ${line}`), this.allowSeries);
+      let read = screenItems(Array.isArray(raw) ? raw : [raw], max, (line) => this.log(`screen: ${type} ${line}`), this.allowSeries, this.apiVersion >= contract.protocol.callAll.apiVersion, this.imageRefs);
       if (flatHere && read.length > LIMITS.maxFlatTitles) {
         this.log(`screen: ${type} drawn all at once here keeps ${LIMITS.maxFlatTitles} titles, the rest dropped (a long one needs a list of its own)`);
         read = read.slice(0, LIMITS.maxFlatTitles);
@@ -2473,6 +2619,12 @@ class Reader {
     return a.ui.length === 0 && a.event === null ? null : { ...a, go: null };
   }
 
+  /** The root Scaffold's `immersive` (PluginScreenOutput.scaffoldImmersive, apiVersion 35, additive): true only as the boolean true; kept on the node only when true. */
+  scaffoldImmersive(o) {
+    if (absent(opt(o, SCAFFOLD_IMMERSIVE))) return false;
+    return this.flag(o, "scaffold", SCAFFOLD_IMMERSIVE);
+  }
+
   /** An AppBar's `mergeWithKinoBar` (PluginScreenOutput.appBarMerge, apiVersion 19): true only as the boolean true at that apiVersion. */
   appBarMerge(o) {
     if (absent(opt(o, APP_BAR_MERGE))) return false;
@@ -2561,8 +2713,8 @@ class Reader {
     return { [op]: k };
   }
 
-  /** Exactly one of the thirteen go shapes, logged under [where] when it is not. */
-  goOf(o, where) {
+  /** Exactly one of the go shapes, logged under [where] when it is not. */
+  goOf(o, where, fromAnswer = false) {
     const keys = Object.keys(o);
     const k = keys.length === 1 && GO_KEYS.includes(keys[0]) ? keys[0] : null;
     if (k === null) { this.log(`${where} go must be exactly one of ${GO_KEYS.join(", ")}, dropped`); return null; }
@@ -2575,6 +2727,11 @@ class Reader {
     if (k === "titleByIds") {
       const g = titleByIdsOf(v, (why) => this.log(`${where} go.titleByIds ${why}, dropped`));
       return g === null ? null : { titleByIds: g };
+    }
+    // apiVersion 35, additive: no apiVersion gate.
+    if (k === "episode") {
+      const g = episodeGoOf(v, (why) => this.log(`${where} go.episode ${why}, dropped`));
+      return g === null ? null : { episode: g };
     }
     if (k === "url") {
       const g = urlGoOf(v, (why) => this.log(`${where} go.url ${why}, dropped`));
@@ -2606,11 +2763,39 @@ class Reader {
       const g = installPluginGoOf(v, (why) => this.log(`${where} go.installPlugin ${why}, dropped`));
       return g === null ? null : { installPlugin: g };
     }
-    if (k === "section" || k === "categories" || k === "close" || k === "syncProvider") return v === true ? { [k]: true } : bad("must be true");
+    if (k === "uninstallPlugin") {
+      const min = contract.manifest.screen.goUninstallPlugin.apiVersion;
+      if (this.apiVersion < min) return bad(`needs apiVersion ${min}`);
+      const g = installPluginGoOf(v, (why) => this.log(`${where} go.uninstallPlugin ${why}, dropped`));
+      return g === null ? null : { uninstallPlugin: g };
+    }
+    if (k === "applyImageTheme") {
+      // The picture's bytes may arrive only in the answer to the person's press, never in a node that every render would carry.
+      const min = contract.manifest.screen.goApplyImageTheme.apiVersion;
+      if (this.apiVersion < min) return bad(`needs apiVersion ${min}`);
+      const g = applyImageThemeGoOf(v, fromAnswer, (why) => this.log(`${where} go.applyImageTheme ${why}, dropped`));
+      return g === null ? null : { applyImageTheme: g };
+    }
+    if (k === "plugin") {
+      const min = contract.manifest.screen.goPlugin.apiVersion;
+      if (this.apiVersion < min) return bad(`needs apiVersion ${min}`);
+      const g = pluginGoOf(v, (why) => this.log(`${where} go.plugin ${why}, dropped`));
+      return g === null ? null : { plugin: g };
+    }
+    if (k === "relinkTelegram") {
+      // apiVersion 29: Kino's own "Reautenticar Telegram" screen; a boolean like syncProvider, gated like the others.
+      const min = contract.manifest.screen.goRelinkTelegram.apiVersion;
+      if (this.apiVersion < min) return bad(`needs apiVersion ${min}`);
+      return v === true ? { relinkTelegram: true } : bad("must be true");
+    }
+    // apiVersion 35, additive: no apiVersion gate; only the person's own tap honours it (run.mjs / the session's rule).
+    if (k === "addShortcut") return v === true ? { addShortcut: true } : bad("must be true");
+    if (k === "section" || k === "categories" || k === "close" || k === "syncProvider" || k === "searchScreen") return v === true ? { [k]: true } : bad("must be true");
     if (!isObj(v)) return bad("is not an object");
     if (k === "search") {
       const q = (typeof opt(v, "q") === "string" ? v.q : "").trim();
-      if (q === "" || q.length > LIMITS.maxSearchQueryChars) return bad(`q must be 1 to ${LIMITS.maxSearchQueryChars} characters`);
+      // apiVersion 35 (additive): an empty or absent q is allowed (no scope: Kino's search empty, this plugin the only source; "all": as searchScreen).
+      if (q.length > LIMITS.maxSearchQueryChars) return bad(`q must be 0 to ${LIMITS.maxSearchQueryChars} characters`);
       // apiVersion 17: scope "all" searches every source; any other value (or a scope that is not text) drops the go.
       if (Object.prototype.hasOwnProperty.call(v, "scope")) {
         if (v.scope !== "all") return bad(`scope ${fmt(v.scope)} is not "all"`);
@@ -2745,22 +2930,24 @@ function node(type, fields, common) {
  * the widget names this Kino draws (default: all of them). [settings]: the manifest's `settings` (a field's `bind` and a
  * `settings` node's `keys` are checked against them; absent: only their shape is checked).
  */
-export function checkScreenTree(value, lang = "es", widgets = WIDGETS, { allowSeries = true, settings, apiVersion } = {}) {
+export function checkScreenTree(value, lang = "es", widgets = WIDGETS, { allowSeries = true, settings, apiVersion, imageRefs = false } = {}) {
   const dropped = [];
   const v = wire(value);
   let every = [];
+  let lifecycle = null;
   let layout = SCREEN_LAYOUT.values[0];
   const tree = cappedLog((line) => dropped.push(line), "screen", (capped) => {
     if (!isObj(v)) { capped("screen: the tree is not a JSON object"); return null; }
-    const root = new Reader(lang, new Set(widgets ?? WIDGETS), capped, allowSeries, settingsModel(settings), { apiVersion }).node(v, 1);
+    const root = new Reader(lang, new Set(widgets ?? WIDGETS), capped, allowSeries, settingsModel(settings), { apiVersion, imageRefs }).node(v, 1);
     // The root's timers, read after the tree (PluginScreenOutput.frame): their lines come last; then its layout (Task 14).
     if (root !== null) {
       every = timersOf(opt(v, "every"), capped);
       layout = layoutFor(root, opt(v, SCREEN_LAYOUT.field), "screen", capped);
+      lifecycle = lifecycleOf(opt(v, "lifecycle"), capped);
     }
     return root;
   });
-  return { tree, dropped, every, layout };
+  return { tree, dropped, every, layout, lifecycle };
 }
 
 /** contract.manifest.screen.layout (Task 14): the screen result's `layout` field and its values, the default first. */
@@ -2797,9 +2984,28 @@ export function checkScreenTimers(value) {
 }
 
 /**
- * PluginScreenOutput.timersOf: `every` is `{ ms, event }` or a list of at most maxTimers; each needs a valid event name
+ * PluginScreenOutput.timersOf: `every` is `{ ms, event, steady? }` or a list of at most maxTimers; each needs a valid event name
  * (never `open`, never repeated) and a number `ms`, raised to minTimerMs or lowered to maxTimerMs (whole milliseconds).
  */
+/**
+ * PluginScreenOutput.lifecycleOf: the root's `lifecycle` `{ ready?, show?, hide?, close? }`; each value a valid event name (never
+ * `open`), any other entry dropped, logged. `{ ready, show, hide, close }` (null for the missing), or null when none is valid.
+ */
+export function lifecycleOf(raw, log) {
+  if (absent(raw)) return null;
+  if (!isObj(raw)) { log("screen: lifecycle is not an object, dropped"); return null; }
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!LIFECYCLE_KEYS.includes(k)) log(`screen: lifecycle.${k} is not ready, show, hide or close, dropped`);
+    else if (typeof v !== "string" || !ID.test(v)) log(`screen: lifecycle.${k} ${fmt(v)} is not a valid event name, dropped`);
+    else if (v === RESERVED_EVENT) log(`screen: lifecycle.${k} event "${RESERVED_EVENT}" is reserved, dropped`);
+    else out[k] = v;
+  }
+  if (Object.keys(out).length === 0) return null;
+  return { ready: out.ready ?? null, show: out.show ?? null, hide: out.hide ?? null, close: out.close ?? null };
+}
+const LIFECYCLE_KEYS = contract.manifest.screen.lifecycle.events;
+
 function timersOf(raw, log) {
   if (absent(raw)) return [];
   let list;
@@ -2821,25 +3027,27 @@ function timersOf(raw, log) {
     if (v < LIMITS.minTimerMs) { ms = LIMITS.minTimerMs; log(`${where} ms ${fmt(v)} is below ${LIMITS.minTimerMs}, raised to ${LIMITS.minTimerMs}`); }
     else if (v > LIMITS.maxTimerMs) { ms = LIMITS.maxTimerMs; log(`${where} ms ${fmt(v)} is above ${LIMITS.maxTimerMs}, lowered to ${LIMITS.maxTimerMs}`); }
     else ms = Math.floor(v);
-    out.push({ ms, event });
+    const sv = opt(t, "steady");
+    if (sv !== undefined && sv !== null && typeof sv !== "boolean") log(`${where} steady ${fmt(sv)} is not true or false, ignored`);
+    out.push(sv === true ? { ms, event, steady: true } : { ms, event });
   });
   return out;
 }
 
-const EMPTY_ANSWER = { state: null, dialog: null, sheet: null, menu: null, toast: null, go: null, route: null, close: false, focus: null, config: null, ui: [] };
+const EMPTY_ANSWER = { state: null, dialog: null, sheet: null, menu: null, toast: null, go: null, route: null, close: false, focus: null, config: null, ui: [], stream: null };
 export { EMPTY_ANSWER };
 
 /**
  * The app's `PluginScreenOutput.answer`: `{ answer, dropped }`. `null` is the empty answer, anything but an object is null
  * (logged). [settings]: the manifest's `settings`, which the answer's `config` may write (absent: every key dropped).
  */
-export function checkScreenAnswer(value, lang = "es", { allowSeries = true, settings, timer = false, dismiss = false, apiVersion } = {}) {
+export function checkScreenAnswer(value, lang = "es", { allowSeries = true, settings, timer = false, dismiss = false, apiVersion, imageRefs = false } = {}) {
   const dropped = [];
   const v = wire(value);
   let answer = cappedLog((line) => dropped.push(line), "screen", (capped) => {
     if (v === null) return { ...EMPTY_ANSWER };
     if (!isObj(v)) { capped("screen: the answer is not a JSON object"); return null; }
-    return answerOf(v, lang, capped, allowSeries, settingsModel(settings), apiVersion);
+    return answerOf(v, lang, capped, allowSeries, settingsModel(settings), apiVersion, imageRefs);
   });
   // A timer's tick (PluginScreenOutput.forTimer): its pop-ups, focus, go and route are dropped, each said.
   if (timer && answer !== null) answer = forTimer(answer, (line) => dropped.push(line));
@@ -2870,11 +3078,11 @@ export function forDismiss(a, log) {
  * `sheet`, `menu`, `focus`, `go` and `route` dropped, each logged.
  */
 export function forTimer(a, log) {
-  const fields = ["dialog", "sheet", "menu", "focus", "go", "route", "share", "enableJob"].filter((f) => a[f]);
+  const fields = ["dialog", "sheet", "menu", "focus", "go", "route", "share", "enableJob", "stream"].filter((f) => a[f]);
   if (a.ui && a.ui.length > 0) fields.push("ui");
   if (fields.length === 0) return a;
   for (const f of fields) log(`screen: a timer's answer.${f} is dropped (a timer's answer keeps only ${S.timerAnswerFields.join(", ")})`);
-  return { ...a, dialog: null, sheet: null, menu: null, focus: null, go: null, route: null, share: null, enableJob: null, ui: [] };
+  return { ...a, dialog: null, sheet: null, menu: null, focus: null, go: null, route: null, share: null, enableJob: null, stream: null, ui: [] };
 }
 
 /**
@@ -2901,9 +3109,9 @@ function configOf(raw, settings, log) {
   return any ? out : null;
 }
 
-function answerOf(o, lang, log, allowSeries = true, settings = null, apiVersion = undefined) {
+function answerOf(o, lang, log, allowSeries = true, settings = null, apiVersion = undefined, imageRefs = false) {
   for (const k of Object.keys(o).sort()) if (!ANSWER_KEYS.includes(k)) log(`screen: answer.${k.slice(0, 40)} is not an answer field, ignored`);
-  const reader = new Reader(lang, new Set(WIDGETS), log, allowSeries, settings, { apiVersion });
+  const reader = new Reader(lang, new Set(WIDGETS), log, allowSeries, settings, { apiVersion, imageRefs });
   let state = null;
   const s = opt(o, "state");
   if (absent(s)) state = null;
@@ -2920,7 +3128,7 @@ function answerOf(o, lang, log, allowSeries = true, settings = null, apiVersion 
   let go = null;
   const g = opt(o, "go");
   if (absent(g)) go = null;
-  else if (isObj(g)) go = reader.goOf(g, "screen: answer");
+  else if (isObj(g)) go = reader.goOf(g, "screen: answer", true);
   else log("screen: answer.go is not an object, dropped");
   let focus = null;
   const f = opt(o, "focus");
@@ -2948,7 +3156,47 @@ function answerOf(o, lang, log, allowSeries = true, settings = null, apiVersion 
   const config = configOf(opt(o, "config"), settings, log);
   // Last, so its log lines come after the other fields' (as a panel answer's always did).
   const ui = reader.uiOf(opt(o, "ui"), "screen: answer");
-  return { state, dialog, sheet, menu, toast, go, route, close: opt(o, "close") === true, focus, config, ui, share: shareOf(opt(o, "share"), log), enableJob: enableJobOf(opt(o, "enableJob"), log) };
+  return { state, dialog, sheet, menu, toast, go, route, close: opt(o, "close") === true, focus, config, ui, share: shareOf(opt(o, "share"), log), enableJob: enableJobOf(opt(o, "enableJob"), log), stream: streamOf(opt(o, "stream"), log) };
+}
+
+/**
+ * PluginScreenOutput.streamOf: an answer's `stream`, `{ key, request: { url, method?, headers?, body? }, format: "sse", pick: "a.b", done, timeoutMs? }`,
+ * as `{ key, url, method, headers, body, pick: [..], done, timeoutMs }`; with `door: { alias, call, arg? }` instead of
+ * `request`/`format`/`pick` it is `{ ..., door: { alias, call, argJson } }` with the request fields empty (another plugin's stream
+ * call). A bad shape, or both door and request, is dropped, logged. Null when none.
+ */
+function streamOf(raw, log) {
+  if (absent(raw)) return null;
+  const bad = (why) => { log(`screen: answer.stream ${why}, dropped`); return null; };
+  if (!isObj(raw)) return bad("is not an object");
+  const hasDoor = !absent(opt(raw, "door"));
+  if (hasDoor && Object.hasOwn(raw, "request")) return bad("has both door and request");
+  const key = opt(raw, "key");
+  if (typeof key !== "string" || !ID.test(key)) return bad(`key ${fmt(key)} is not a valid key`);
+  if (!hasDoor && opt(raw, "format") !== "sse") return bad(`format ${fmt(opt(raw, "format"))} is not "sse"`);
+  let door = null;
+  let url = "", method = "", headers = {}, body = null, path = [];
+  if (hasDoor) {
+    const d = opt(raw, "door");
+    if (!isObj(d)) return bad("door is not an object");
+    const NAME = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
+    if (typeof opt(d, "alias") !== "string" || !NAME.test(opt(d, "alias"))) return bad("door.alias is not an alias");
+    if (typeof opt(d, "call") !== "string" || !NAME.test(opt(d, "call"))) return bad("door.call is not a call name");
+    const arg = opt(d, "arg");
+    if (!absent(arg) && !isObj(arg)) return bad("door.arg is not an object");
+    door = { alias: opt(d, "alias"), call: opt(d, "call"), argJson: absent(arg) ? null : JSON.stringify(arg) };
+  } else {
+    const r = streamRequestOf(opt(raw, "request"), opt(raw, "pick"));
+    if (typeof r === "string") return bad(r);
+    ({ url, method, headers, body, pick: path } = r);
+  }
+  const done = opt(raw, "done");
+  if (typeof done !== "string" || !ID.test(done) || done === RESERVED_EVENT) return bad(`done ${fmt(done)} is not a valid event name`);
+  const t = opt(raw, "timeoutMs");
+  let timeoutMs = LIMITS.streamTimeoutMs;
+  if (typeof t === "number" && Number.isFinite(t)) timeoutMs = Math.min(LIMITS.streamMaxTimeoutMs, Math.max(LIMITS.streamMinTimeoutMs, Math.floor(t)));
+  else if (!absent(t)) log(`screen: answer.stream timeoutMs ${fmt(t)} is not a number, ${timeoutMs} used`);
+  return door ? { key, url, method, headers, body, pick: path, done, timeoutMs, door } : { key, url, method, headers, body, pick: path, done, timeoutMs };
 }
 
 /** PluginScreenOutput.enableJobOf: an answer's `enableJob`, a job id; anything else dropped, logged. */
@@ -3061,6 +3309,7 @@ export function checkPanelScreen(value, lang = "es", { allowSeries = true, setti
     // apiVersion 19: a panel has no Back to hold and no Kino bar to merge with (PluginScreenSession.take logs both).
     if (root.type === "scaffold" && root.onBack) capped("screen: scaffold onBack works only on a screen, ignored in a player panel");
     if (root.type === "scaffold" && root.appBar?.mergeWithKinoBar) capped("screen: appBar mergeWithKinoBar works only on a screen, ignored in a player panel");
+    if (root.type === "scaffold" && root.immersive) capped("screen: scaffold immersive works only on a screen, ignored in a player panel");
     // Task 8j: the result's own player (a refreshMs tick's): honoured only with the playerControl capability.
     const player = panelPlayerOf(opt(v, "player"), capped);
     // Task 17 item G: a Scaffold root is always drawn in the fill layout.
@@ -3076,7 +3325,7 @@ export function checkPanelScreen(value, lang = "es", { allowSeries = true, setti
  * pause and panel; dialog, sheet, menu and route are dropped (not honoured inside the panel), patch, values and save too (legacy
  * fields), each logged. `null` is the empty answer, anything but an object is null.
  */
-export function checkPanelScreenAnswer(value, lang = "es", { allowSeries = true, settings } = {}) {
+export function checkPanelScreenAnswer(value, lang = "es", { allowSeries = true, settings, apiVersion } = {}) {
   const dropped = [];
   const v = wire(value);
   const answer = cappedLog((line) => dropped.push(line), "panel", (capped) => {
@@ -3091,12 +3340,15 @@ export function checkPanelScreenAnswer(value, lang = "es", { allowSeries = true,
     }
     const model = settingsModel(settings);
     // Its `ui` operations are read with the rest, as every screen answer's (Task 7i-2).
-    const a = answerOf(kept, lang, capped, allowSeries, model);
+    const a = answerOf(kept, lang, capped, allowSeries, model, apiVersion);
     // PanelSession.go: a theme changes only from the plugin's own full screen.
     if (a.go?.useTheme) { capped("panel: go.useTheme is honoured only on the plugin's own screen, dropped"); a.go = null; }
     if (a.go?.setExperience) { capped("panel: go.setExperience is honoured only on the plugin's own screen, dropped"); a.go = null; }
     // apiVersion 19: the plugin store is reached only from the plugin's own full screen, never from the player.
     if (a.go?.installPlugin) { capped("panel: go.installPlugin is honoured only on the plugin's own screen, dropped"); a.go = null; }
+    if (a.go?.uninstallPlugin) { capped("panel: go.uninstallPlugin is honoured only on the plugin's own screen, dropped"); a.go = null; }
+    if (a.go?.applyImageTheme) { capped("panel: go.applyImageTheme is honoured only on the plugin's own screen, dropped"); a.go = null; }
+    if (a.go?.plugin) { capped("panel: go.plugin is honoured only on the plugin's own screen, dropped"); a.go = null; }
     let panel = null;
     const p = opt(v, "panel");
     if (isObj(p)) panel = p;
@@ -3229,7 +3481,7 @@ export function printScreenTree(n) {
 
 /** The summary of an answer's fields, as the shared case table spells it. */
 export function answerFields(a) {
-  return [a.state && "state", a.dialog && "dialog", a.sheet && "sheet", a.menu && "menu", a.toast && "toast", a.go && "go", a.route && "route", a.close && "close", a.focus && "focus", a.config && "config", a.ui && a.ui.length > 0 && "ui", a.share && "share"].filter(Boolean);
+  return [a.state && "state", a.dialog && "dialog", a.sheet && "sheet", a.menu && "menu", a.toast && "toast", a.go && "go", a.route && "route", a.close && "close", a.focus && "focus", a.config && "config", a.ui && a.ui.length > 0 && "ui", a.share && "share", a.stream && "stream"].filter(Boolean);
 }
 
 // ---------- forms (ScreenPatterns, ScreenForms) ----------
@@ -3694,22 +3946,25 @@ export function checkScreenForm(tree, formKey) {
 /**
  * What the kit hands `screen(context)`: `{ state, route, device, size, lang }`, the shapes the app's PluginScreenSession
  * sends: `route` is `{ name, params }` (`"main"` at the root), `size` is `{ widthClass, heightClass, orientation }`, `lang`
- * is `"es"` or `"en"`, `activeTheme` the id of this plugin's theme active now, else null, `installed` (Kino 0.9.81) `{ "<repo in the manifest's recommends>": true | false }`, `{}` here (run.mjs fills it from the manifest). [over] is merged over it key by key. State is Kino's: `inputs` holds the value of every input on
+ * is `"es"` or `"en"`, `activeTheme` the id of this plugin's theme active now, else null, `installed` (Kino 0.9.81) `{ "<repo in the manifest's recommends>": true | false }`, `{}` here (run.mjs fills it from the manifest), `insets` (apiVersion 35) `{ top, bottom, left, right }` in dp, all 0 here, `caps` (apiVersion 35) what this Kino draws, `[]` here. [over] is merged over it key by key. State is Kino's: `inputs` holds the value of every input on
  * screen (what the person or the plugin set, else the value the tree shows: the app fills those in per call and never
  * stores them; the kit has no tree yet, so pass them with --state) and `ui` the local operations' results.
  */
 export function fakeScreenContext(over = {}) {
   return {
     state: { inputs: {}, ui: { hidden: {}, enabled: {}, open: {} } }, route: { name: "main", params: {} }, device: "phone",
-    size: { widthClass: "compact", heightClass: "medium", orientation: "portrait" }, lang: "es", activeTheme: null, installed: {}, ...over,
+    size: { widthClass: "compact", heightClass: "medium", orientation: "portrait" }, lang: "es", activeTheme: null, installed: {},
+    // apiVersion 35: the safe area in dp (0 on a TV) and what this Kino draws; the kit draws none until a test says so.
+    insets: { top: 0, bottom: 0, left: 0, right: 0 }, caps: [], ...over,
   };
 }
 
-/** The `screenEvent` argument: `{ name, arg, value, state, route, device, lang, activeTheme, installed }` (arg and value only when given), as the app sends it. */
-export function fakeScreenEvent(name, { arg, value, state, route, device, lang, activeTheme, installed } = {}) {
+/** The `screenEvent` argument: `{ name, arg, value, state, route, device, lang, activeTheme, installed, insets, caps }` (arg and value only when given; insets and caps, apiVersion 35, default to zeros and `[]`), as the app sends it. */
+export function fakeScreenEvent(name, { arg, value, state, route, device, lang, activeTheme, installed, insets, caps } = {}) {
   const base = fakeScreenContext();
   return {
     name, ...(arg !== undefined ? { arg } : {}), ...(value !== undefined ? { value } : {}),
     state: state ?? base.state, route: route ?? base.route, device: device ?? base.device, lang: lang ?? base.lang, activeTheme: activeTheme ?? base.activeTheme, installed: installed ?? base.installed,
+    insets: insets ?? base.insets, caps: caps ?? base.caps,
   };
 }

@@ -39,7 +39,7 @@ export function qrScanOriginAllowed({ fn, screen = false, press = false, tick = 
 /** The origin of the call running now, as the kit knows it: [kitCall]'s export and [kitScreenCall]'s marks. */
 export function currentQrOrigin() {
   const marks = kitScreenCall.getStore();
-  return { fn: kitCall.getStore(), screen: marks !== undefined, press: marks?.press === true, tick: marks?.tick === true };
+  return { fn: kitCall.getStore(), screen: marks !== undefined, press: marks?.press === true, tick: marks?.tick === true, pressAgoMs: marks?.pressAgoMs };
 }
 
 /**
@@ -53,9 +53,40 @@ export const kitJobRequest = new AsyncLocalStorage();
  * contract.kinoAi.fromJob as its export; otherwise the person's own action, by the same rule as kino.qr.scan over
  * contract.kinoAi.fromFunctions. Shared cases: test/ai-cases.json (run by the app too).
  */
-export function aiOriginAllowed({ fn, screen = false, press = false, tick = false, interactive = true, personStarted = true, job = false }) {
+export function aiOriginAllowed(o) {
+  const { fn, screen = false, tick = false, interactive = true, personStarted = true, pressAgoMs, door = false, consumer } = o;
+  // A door provider's call (proto_<door>_<call>): only when the consumer's call was the person's action or their job, never a tick or another door.
+  if (door) return fn.startsWith("proto_") && consumer !== undefined && !consumer.tick && !consumer.door && aiOriginAllowed(consumer);
+  // A screen timer's tick: only within contract.kinoAi.limits.afterPressMs of the person's last tap or submit in that screen (pressAgoMs, absent: never).
+  if (tick) return screen && interactive && personStarted && contract.kinoAi.fromFunctions.includes(fn) && pressAgoMs !== undefined && pressAgoMs <= contract.kinoAi.limits.afterPressMs;
+  return aiFromPerson(o);
+}
+
+function aiFromPerson({ fn, screen = false, press = false, tick = false, interactive = true, personStarted = true, job = false }) {
   if (job) return fn === contract.kinoAi.fromJob;
   if (!interactive || !personStarted || tick || !contract.kinoAi.fromFunctions.includes(fn)) return false;
   const fromScreen = screen || fn === contract.manifest.screen.exports.event;
   return !fromScreen || (screen && press);
+}
+
+/**
+ * A legacy panel's or the player slot's call as the app marks it (PluginCall.panelPress): `true` while the person's own press or
+ * submit is being answered. run.mjs sets it around `panelAction` (press and submit triggers) and `playerSlotAction`; a test can
+ * do the same. A screen's press travels in [kitScreenCall].
+ */
+export const kitPanelPress = new AsyncLocalStorage();
+
+/**
+ * PluginQueue.mayWrite: whether a call may change the music queue (kino.player.queue add, remove, move, playAt, clear): one of
+ * contract.kinoQueue.writeFrom, interactive, no job's, no timer's tick, and the person's own press (a screen's press or a
+ * panel's or slot's press or submit). The playerControl capability changes nothing here. [fn] the export running.
+ */
+export function queueWriteAllowed({ fn, press = false, panelPress = false, tick = false, job = false, interactive = true }) {
+  return interactive && !job && !tick && contract.kinoQueue.writeFrom.includes(fn) && (press || panelPress);
+}
+
+/** The origin of the call running now, as queueWriteAllowed reads it. */
+export function currentQueueOrigin() {
+  const o = currentQrOrigin();
+  return { fn: o.fn, press: o.press, tick: o.tick, panelPress: kitPanelPress.getStore() === true, job: kitJobRequest.getStore() !== undefined };
 }

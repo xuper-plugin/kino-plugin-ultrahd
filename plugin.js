@@ -1786,6 +1786,7 @@ var TEXTS = Object.freeze({
   settings: ["Ajustes", "Settings"],
   recent: ["Continuar viendo", "Continue watching"],
   featured: ["Destacados", "Featured"],
+  menu: ["Men\xFA", "Menu"],
   live: ["En vivo", "Live"],
   liveCountry: ["Canales de tu pa\xEDs", "Channels from your country"],
   liveSearchHint: ["Buscar un canal", "Search a channel"],
@@ -1845,7 +1846,7 @@ var say = (key, lang, vars) => {
 };
 
 // src/version.js
-var PLUGIN_VERSION = "0.8.11";
+var PLUGIN_VERSION = "0.8.12";
 
 // src/panels.js
 var PANELS_KEY = "panels:v1";
@@ -2477,9 +2478,9 @@ function createLiveFailover(deps) {
       for (const s of list) {
         if (s === active || !listsCategory(deps.cachedCats(s), r)) continue;
         if (usable(s, now())) return { srv: s };
-        const sp = panelOf(keyOf(s), map);
-        if (sp && ap && sp === ap) return { srv: active };
-        if (sp && ap) sure = true;
+        const sp2 = panelOf(keyOf(s), map);
+        if (sp2 && ap && sp2 === ap) return { srv: active };
+        if (sp2 && ap) sure = true;
       }
     }
     if (listsCategory(await refreshCats(ctx, active), r)) return { srv: active };
@@ -5075,9 +5076,115 @@ function tvBody({ data, recent = [], tail = [] }) {
   return out;
 }
 
+// src/phoneView.js
+var HERO_H = 480;
+var PILL_TOP = 8;
+var PILL_H = 48;
+var SEARCH_RIGHT = 56;
+var FILL2 = { top: 0, left: 0, right: 0, bottom: 0 };
+var SIZES = [16, 24, 32, 40, 48, 64, 80, 96, 120, 160, 200, 240, 320, 400, 480, 560, 640];
+var SPACES = [0, 4, 8, 12, 16, 24, 32, 48];
+var snap = (n) => SIZES.find((x) => x >= n) || SIZES[SIZES.length - 1];
+var sp = (n) => {
+  const v = SPACES.find((x) => x >= n);
+  return v === void 0 ? 48 : v;
+};
+var KIND2 = { movie: ["Pel\xEDcula", "Movie"], series: ["Serie", "Series"] };
+var TABS = [["home", "home"], ["movies", "movie"], ["series", "play"], ["live", "tv"]];
+var TAB_KEYS = { home: "tabHome", movies: "tabMovies", series: "tabSeries", live: "tabLive" };
+var dp = (v) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 400) : 0;
+};
+function phoneCaps(caps, insets) {
+  const i = insets && typeof insets === "object" ? insets : {};
+  return { immersive: Array.isArray(caps) && caps.includes("immersive"), insets: { top: dp(i.top), bottom: dp(i.bottom), left: dp(i.left), right: dp(i.right) } };
+}
+var titleGo = (s) => ({ ref: s.ref, kind: s.kind, id: s.id, title: s.title });
+function lineOf(s, rails) {
+  const card = rails.flatMap((r) => r.items || []).find((c) => c && c.id === s.id) || s;
+  const [kes, ken] = KIND2[s.kind] || KIND2.movie;
+  const year = /^\d{4}$/.test(String(card.year || "")) ? String(card.year) : "";
+  const score = Number(card.rating) > 0 ? "\u2605 " + Number(card.rating).toFixed(1) : "";
+  return [[kes, year, score].filter(Boolean).join(" \xB7 "), [ken, year, score].filter(Boolean).join(" \xB7 ")];
+}
+function slide(s, i, rails, insets) {
+  const [sub, subEn] = lineOf(s, rails);
+  return { type: "Stack", key: "slide-" + s.id, h: HERO_H, onTap: { go: { title: titleGo(s) } }, children: [
+    { type: "Image", key: "slideImage-" + s.id, url: s.image, fit: "cover", h: HERO_H, alt: s.title, altEn: s.title, positioned: FILL2 },
+    { type: "Image", key: "slideScrim-" + s.id, url: SCRIM_DOWN, fit: "cover", h: 240, alt: "", altEn: "", positioned: { left: 0, right: 0, bottom: 0, height: 240 } },
+    { type: "Column", key: "slideText-" + s.id, gap: 12, positioned: { left: 20 + insets.left, right: 20 + insets.right, bottom: 16 }, children: [
+      { type: "Row", key: "slideTagBox-" + s.id, alignSelf: "start", padding: { x: 8, y: 4 }, radius: "small", background: "primary", children: [
+        { type: "Text", key: "slideTag-" + s.id, style: "label", bold: true, text: `DESTACADO #${i + 1}`, textEn: `FEATURED #${i + 1}` }
+      ] },
+      { type: "Text", key: "slideTitle-" + s.id, style: "h1", bold: true, maxLines: 2, text: s.title, textEn: s.title },
+      ...sub ? [{ type: "Text", key: "slideSub-" + s.id, style: "caption", color: "muted", maxLines: 1, text: sub, textEn: subEn }] : [],
+      { type: "Row", key: "slideButtons-" + s.id, gap: 8, crossAxisAlignment: "center", children: [
+        { type: "ElevatedButton", key: "watch-" + s.id, flex: 1, icon: "play", ...twin("watch", "labelText"), onPressed: { go: { play: titleGo(s) } } },
+        { type: "TextButton", key: "info-" + s.id, ...twin("info", "labelText"), onPressed: { go: { title: titleGo(s) } } }
+      ] }
+    ] }
+  ] };
+}
+function phoneHero(slides, rails, insets) {
+  const nodes = slides.map((s, i) => slide(s, i, rails, insets));
+  return nodes.length === 1 ? nodes[0] : { type: "PageView", key: "hero" + nodes.length, autoPlayMs: 6e3, h: HERO_H, children: nodes };
+}
+var holder = (key, top, right, button) => ({ type: "Stack", key, w: PILL_H, h: PILL_H, radius: "full", background: "surface", positioned: { top, right }, children: [button] });
+var iconBtn = (key, icon, labelKey, onPressed) => ({ type: "IconButton", key, icon, ...twin(labelKey, "labelText"), ...twin(labelKey, "tooltip"), onPressed });
+function menuSheet(active) {
+  const close = [{ close: "menuSheet" }];
+  const tile = (key, icon, title2, onTap, here) => ({
+    type: "ListTile",
+    key,
+    leading: { type: "Icon", key: key + "-icon", name: icon },
+    ...title2,
+    onTap,
+    ...here ? { selected: true, trailing: { type: "Icon", key: key + "-here", name: "check" } } : {}
+  });
+  return { type: "BottomSheet", key: "menuSheet", text: "Ultra Hd", textEn: "Ultra Hd", children: [{ type: "ListView", key: "menuList", items: [
+    ...TABS.map(([id, icon]) => tile("menu-" + id, icon, twin(TAB_KEYS[id], "title"), { ui: close, event: "tab", arg: id }, id === active)),
+    tile("menu-server", "language", twin("setPick", "title"), { ui: close, event: "openServers" }, false),
+    tile("menu-settings", "settings", twin("settings", "title"), { ui: close, event: "go", arg: "settings" }, false)
+  ] }] };
+}
+function phoneShell({ active, hero: hero2, rows, insets, search: search3, root = {} }) {
+  const top = insets.top + PILL_TOP;
+  const content = { type: "SingleChildScrollView", key: "browse-" + active, positioned: FILL2, children: [
+    hero2 || { type: "Spacer", key: "heroGap", h: snap(top + PILL_H + PILL_TOP) },
+    { type: "Column", key: "phoneRows", gap: 16, padding: { top: 16, bottom: 0, start: sp(12 + insets.left), end: sp(12 + insets.right) }, children: rows },
+    { type: "Spacer", key: "phoneEnd", h: snap(insets.bottom + 16) }
+  ] };
+  const pill = {
+    type: "Row",
+    key: "menuPill",
+    gap: 8,
+    crossAxisAlignment: "center",
+    padding: { top: 0, bottom: 0, start: 12, end: 8 },
+    h: PILL_H,
+    radius: "full",
+    background: "surface",
+    onTap: { ui: [{ open: "menuSheet" }] },
+    ...twin("menu", "tooltip"),
+    positioned: { top, left: insets.left + 12 },
+    children: [
+      { type: "Image", key: "pillLogo", url: LOGO_DATA, aspect: "1:1", fit: "contain", h: 32, alt: "Ultra Hd", altEn: "Ultra Hd" },
+      { type: "Text", key: "pillText", style: "label", bold: true, text: "Ultra Hd", textEn: "Ultra Hd" },
+      { type: "Icon", key: "pillChevron", name: "expand_more" }
+    ]
+  };
+  return { type: "Scaffold", immersive: true, ...root, body: { type: "Stack", key: "ultra", children: [
+    content,
+    pill,
+    holder("liveHolder", top, insets.right + SEARCH_RIGHT + PILL_H + 8, iconBtn("liveButton", "tv", "live", { event: "go", arg: "live" })),
+    holder("searchHolder", top, insets.right + SEARCH_RIGHT, iconBtn("searchButton", "search", "search", search3)),
+    menuSheet(active)
+  ] } };
+}
+
 // src/screenView.js
 var TAB_IDS = ["home", "movies", "series", "live"];
-var TAB_KEYS = { home: "tabHome", movies: "tabMovies", series: "tabSeries", live: "tabLive" };
+var TAB_KEYS2 = { home: "tabHome", movies: "tabMovies", series: "tabSeries", live: "tabLive" };
 var POLL_MS = 1e3;
 var GRID_CAP = 60;
 var MAX_SLIDES = 6;
@@ -5184,7 +5291,7 @@ var tabBar = (active) => ({
   divider: false,
   value: active,
   onChanged: "tab",
-  tabs: TAB_IDS.map((id) => ({ value: id, ...twin(TAB_KEYS[id], "label") }))
+  tabs: TAB_IDS.map((id) => ({ value: id, ...twin(TAB_KEYS2[id], "label") }))
 });
 var langChips = (langs, lang) => ({
   type: "Chips",
@@ -5225,8 +5332,10 @@ var rail = (r, key, titleProps) => ({
 var barButton = (key, icon, labelKey, onPressed) => ({ type: "IconButton", key, icon, ...twin(labelKey, "labelText"), ...twin(labelKey, "tooltip"), onPressed });
 var active_ = (tab) => TAB_IDS.includes(tab) ? tab : TAB_IDS[0];
 var REFRESH_MS = 30 * 60 * 1e3;
-function browseView({ tab, data, recent, country, loading, failed, refresh = false, device = "phone", caps = [] }) {
+function browseView({ tab, data, recent, country, loading, failed, refresh = false, device = "phone", caps = [], insets }) {
   const tv = device === "tv";
+  const pc = phoneCaps(caps, insets);
+  const fullPhone = !tv && pc.immersive;
   const focusTv = tv && Array.isArray(caps) && caps.includes("focusDetails") && active_(tab) !== "live";
   const active = TAB_IDS.includes(tab) ? tab : TAB_IDS[0];
   const body = [];
@@ -5272,7 +5381,7 @@ function browseView({ tab, data, recent, country, loading, failed, refresh = fal
   } else if (chips) body.push(chips);
   if (catSheet) body.push(catSheet);
   if (data) {
-    if (data.slides.length > 0) body.push(hero(data.slides));
+    if (data.slides.length > 0 && !fullPhone) body.push(hero(data.slides));
     if (active === "home" && recent.length > 0) body.push(rail({ items: recent }, "recent", twin("recent", "title")));
     for (const r of data.rails) body.push(rail(r, "rail-" + r.id));
     if (active === "home" && country.length > 0) {
@@ -5295,6 +5404,11 @@ function browseView({ tab, data, recent, country, loading, failed, refresh = fal
     if (data.partial) tail.push({ type: "MaterialBanner", key: "partialRows", role: "warning", ...twin("partial"), action: { ...twin("retry", "label"), onTap: "retry" } });
     stack = tvBody({ data, recent: active === "home" ? recent : [], tail });
     if (stack) top = body.filter((n) => n.key === "chipsCat" || n.key === "langChips" || n.key === "catSheet").map((n) => n.key === "catSheet" ? n : { ...n, padding: { x: 48, y: 4 } });
+  }
+  const timer = loading ? { every: { ms: POLL_MS, event: "tick" } } : refresh ? { every: { ms: REFRESH_MS, event: "hrefresh" } } : {};
+  if (fullPhone) {
+    const heroNode = data && data.slides.length > 0 ? phoneHero(data.slides, data.rails || [], pc.insets) : null;
+    return phoneShell({ active, hero: heroNode, rows: [tabBar(active), ...body], insets: pc.insets, search: "openSearch", root: timer });
   }
   return {
     type: "Scaffold",
@@ -5994,14 +6108,14 @@ function tabData(tab, lang, state = {}) {
     if (liveFeedData) return liveFeedData;
     const m2 = memo2.get("live");
     if (m2) return m2;
-    const snap2 = readSnap("live", "-");
-    return snap2 ? { slides: [], rails: cleanRails(snap2.rails, langNow()), langs: [], lang: null, partial: false, stale: true } : null;
+    const snap3 = readSnap("live", "-");
+    return snap3 ? { slides: [], rails: cleanRails(snap3.rails, langNow()), langs: [], lang: null, partial: false, stale: true } : null;
   }
   if (tab !== "home") {
     const feedTab = feedTabFor(tab, lang);
     const fromFeed = feedTab ? { slides: (feedTab.slides || []).slice(0, FEATURED), rails: feedTab.rows, cats: feedTab.cats || [], langs: homeLangsList, lang, partial: false, hasMore: false } : null;
-    const snap2 = !memo2.get(`${tab}:${lang}`) && !fromFeed ? readSnap(tab, lang) : null;
-    const fromSnap = snap2 ? { slides: (snap2.slides || []).slice(0, FEATURED), rails: snap2.rails, cats: [], langs: homeLangsList, lang, partial: false, hasMore: false, stale: true } : null;
+    const snap3 = !memo2.get(`${tab}:${lang}`) && !fromFeed ? readSnap(tab, lang) : null;
+    const fromSnap = snap3 ? { slides: (snap3.slides || []).slice(0, FEATURED), rails: snap3.rails, cats: [], langs: homeLangsList, lang, partial: false, hasMore: false, stale: true } : null;
     const base = memo2.get(`${tab}:${lang}`) || fromFeed || fromSnap;
     const one = base && state.cat ? onlyCat.get(`${tab}:${lang}:${state.cat}`) : null;
     return one ? { ...base, rails: one.rails, hasMore: false, catSel: state.cat } : base ? { ...base, catSel: "" } : null;
@@ -6014,10 +6128,10 @@ function tabData(tab, lang, state = {}) {
   const freshRails = m ? plan.map((p) => m.get(`${p.kind}:${p.id}`)).filter((e) => e && e.card).map((e) => e.card) : [];
   const allDone = homePlan.has(lang) && plan.length > 0 && m && m.size >= plan.length;
   const fresh = () => ({ slides: (homeSlides.get(lang) || []).slice(0, FEATURED), rails: allDone ? rnd(freshRails) : freshRails, langs: homeLangsList, lang, partial: false });
-  const snap = readHomeSnap(lang);
-  if (snap && !allDone) return { slides: (snap.slides || []).slice(0, FEATURED), rails: rnd(snap.rails), langs: homeLangsList, lang, partial: false, stale: true };
+  const snap2 = readHomeSnap(lang);
+  if (snap2 && !allDone) return { slides: (snap2.slides || []).slice(0, FEATURED), rails: rnd(snap2.rails), langs: homeLangsList, lang, partial: false, stale: true };
   if (freshRails.length) return fresh();
-  if (snap) return { slides: (snap.slides || []).slice(0, FEATURED), rails: rnd(snap.rails), langs: homeLangsList, lang, partial: false, stale: true };
+  if (snap2) return { slides: (snap2.slides || []).slice(0, FEATURED), rails: rnd(snap2.rails), langs: homeLangsList, lang, partial: false, stale: true };
   return null;
 }
 var tabOf2 = (state, route) => {
@@ -6056,7 +6170,8 @@ function mainView(ctx) {
     // Con una pestaña del feed a la vista (Inicio/Películas/Series), se re-baja cada 30 min por si el Action publicó uno nuevo.
     refresh: tab !== "live" && homeFeedData.has(lang),
     device: ctx.device,
-    caps: ctx.caps
+    caps: ctx.caps,
+    insets: ctx.insets
   });
 }
 async function screen(ctx) {

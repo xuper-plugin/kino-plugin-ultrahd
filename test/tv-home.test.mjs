@@ -26,3 +26,21 @@ test("the phone, a TV without focusDetails and the Live tab keep the list", () =
     assert.equal(all(view(o), (n) => n.focusSlot).length, 0, JSON.stringify(o));
   }
 });
+
+test("phone + immersive: full screen like MegaVideo (hero 480 edge to edge, floating pill with the menu sheet, Live and Search); without it, the bar as before", () => {
+  const t = view({ device: "phone", caps: ["immersive"], insets: { top: 24, bottom: 16, left: 0, right: 0 } });
+  assert.equal(t.immersive, true);
+  assert.equal(t.appBar, undefined);
+  const hero = all(t, (n) => n.key === "slide-s1")[0];
+  assert.equal(hero.h, 480);
+  assert.equal(all(t, (n) => n.key === "menuPill")[0].positioned.top, 32);
+  const menu = all(t, (n) => n.key === "menuSheet")[0];
+  assert.deepEqual(all(menu, (n) => n.type === "ListTile").map((n) => n.key), ["menu-home", "menu-movies", "menu-series", "menu-live", "menu-server", "menu-settings"]);
+  assert.equal(all(menu, (n) => n.key === "menu-home")[0].selected, true);
+  assert.ok(all(t, (n) => n.key === "searchButton").length === 1 && all(t, (n) => n.key === "liveButton").length === 1);
+  assert.equal(all(t, (n) => n.type === "heroCard").length, 0, "the old 200 dp hero card is gone");
+  const keys = all(t, (n) => n.key).map((n) => n.key);
+  assert.equal(new Set(keys).size, keys.length);
+  const old = view({ device: "phone", caps: [] });
+  assert.ok(old.appBar && !old.immersive && all(old, (n) => n.type === "heroCard").length === 1);
+});

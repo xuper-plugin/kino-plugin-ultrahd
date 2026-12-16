@@ -13,14 +13,16 @@
 // from `.kino-secrets.json` next to the manifest (`{ "<name>": "<value>" }`, written by hand during
 // development; `seal.mjs` only ever produces the sealed string that goes in the manifest) and
 // simulates the app's marker, substitution, declared-host-and-https and redaction rules on top of that.
-import { aiOriginAllowed, currentQrOrigin, kitCall, kitJobRequest, qrScanOriginAllowed } from "./kit-call.mjs";
+import { aiOriginAllowed, currentQrOrigin, currentQueueOrigin, kitCall, kitJobRequest, kitPanelPress, kitScreenCall, qrScanOriginAllowed, queueWriteAllowed } from "./kit-call.mjs";
+import { entryJson as queueEntryJson, MusicQueueState, QueueRefused } from "./queue.mjs";
 import { answerFor as visualBrowserAnswer, parseOptions as visualBrowserOptions, VISUAL_BROWSER_ONLY_FROM } from "./visual-browser.mjs";
 import { gunzipSync } from "node:zlib";
 import { createCipheriv, createDecipheriv, createHash, createHmac, createPublicKey, diffieHellman, generateKeyPairSync, pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual, sign as nodeSign, verify as nodeVerify } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import * as nodeFs from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { allowsByteSource, allowsImageRefs, anyFetchRefusal, BYTE_STREAM_INVALID, byteSourceOf, readAnswer, readRangeProblem, anyHostBudget, contract, featureApiVersion, fetchAnyHost, hostMatches, imageAnswer, imageRefOf, isUserServer, kb, schemeAllowed, syncCallCap } from "./contract.mjs";
+import { applyImageThemeGoOf, allowsByteSource, allowsImageRefs, queueTracksOf, anyFetchRefusal, BYTE_STREAM_INVALID, byteSourceOf, readAnswer, readRangeProblem, anyHostBudget, contract, featureApiVersion, fetchAnyHost, hostMatches, imageAnswer, isPublicIpv4Literal, imageRefOf, isUserServer, kb, schemeAllowed, syncCallCap } from "./contract.mjs";
 import { decodeCipherKey } from "./seal.mjs";
 import { keepsAddresses } from "./screen.mjs";
 import { filterRelevant, shortQuery, sortBySimilarity } from "./kino-rank.mjs";
@@ -770,6 +772,43 @@ export function kinoTmdbRequest(path, params) {
   return { path, query: pairs.map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v)).join("&") };
 }
 
+/**
+ * kino.image.thumbnail's request as the app checks it (PluginThumbnail.parse), or a thrown `bad_request`: an https address and
+ * whole-number options inside contract.kinoImage's ranges. Answers `{ url, maxWidth, maxBytes }` with the defaults applied.
+ */
+export function kinoImageRequest(url, options) {
+  const I = contract.kinoImage;
+  const bad = (why) => kinoError("bad_request", "kino.image.thumbnail: " + why);
+  if (typeof url !== "string" || url.length > I.maxUrlChars || !/^https:\/\/./i.test(url.trim())) throw bad("needs an https address");
+  if (options !== undefined && options !== null && !plainObject(options)) throw bad("the options must be an object");
+  const o = options || {};
+  const whole = (key, min, max, dflt) => {
+    const v = o[key];
+    if (v === undefined || v === null) return dflt;
+    if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw bad(`${key} must be a whole number from ${min} to ${max}`);
+    return v;
+  };
+  return { url: url.trim(), maxWidth: whole("maxWidth", I.minMaxWidth, I.maxMaxWidth, I.defaultMaxWidth), maxBytes: whole("maxBytes", I.minMaxBytes, I.maxMaxBytes, I.defaultMaxBytes) };
+}
+
+/** A JPEG's or PNG's (width, height) from its header, or null: the only pictures the kit can pass through without a codec. */
+export function kitImageSize(b) {
+  if (b.length >= 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { type: "png", w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+      const len = b.readUInt16BE(i + 2);
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { type: "jpeg", w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
 /** The `no_tmdb_key` error, with the app's sentence for the person in [lang] (Spanish for "es…", else English). */
 export function noTmdbKeyError(lang, message = "no TMDB key: neither Kino's nor the person's") {
   const words = contract.kinoTmdb.noKeyUserMessage;
@@ -821,7 +860,9 @@ function deviceFor(device, env) {
  * Nuvio repositories the manifest names: `{ "owner/repo": { available: [{ id, name, description?, types?, languages?, compatible? }],
  * streams: { "<scraper id>": { "movie:603": { url, mime?, headers?, label?, subtitles?, alternatives? }, "series:1399:1:1": {...},
  * "series:1399": {...}, "movie:1": { error: { code, message } }, "movie:2": { url, delayMs: 90000 } } } } }`. Without it, kino.nuvio throws
- * `unavailable`: the kit has no scrapers of its own.
+ * `unavailable`: the kit has no scrapers of its own. A scraper the person deleted in Kino (Plugins > De terceros): `removed: true` on its
+ * `available` entry, or `removed: true` on the repository for all of them (Borrar todo); while it is not installed, `available` answers
+ * it with `removed: true` and `use` fails it with code `removed`, as the app does.
  * kino.meta / kino.tmdb (Kino 0.9.53): [metaFixture] (an object, or a file path; default env KINO_META_FIXTURE) answers
  * kino.meta offline -- keys `"<type>:<idKey>:<value>"` or `"<idKey>:<value>"` (`"movie:imdb:tt0133093"`, `"tmdb:603"`), and
  * for a lookup by title (Kino 0.9.55) `"<type>:title:<normalised title>:<year>"` or without the year (`"movie:title:the matrix:1999"`) --
@@ -849,15 +890,15 @@ function deviceFor(device, env) {
  * [roomRevoked] (or KINO_ROOM_REVOKED=1), open/join only from contract.kinoRoom.openFrom, traffic from trafficFrom, never a sync
  * call, the payload, rate, member and session limits, and the error codes.
  *
- * kino.ai (apiVersion 14, capability "ai", contract.kinoAi): [ai] is the fake text AI (`async ({ system, prompt, json, maxChars })
- * => string | { text, model? } | { error } | null`); without it env KINO_AI_ERROR / KINO_AI_REPLY, else a canned sentence ("{}" for
+ * kino.ai (apiVersion 14, capability "ai", contract.kinoAi): [ai] is the fake text AI (`async ({ system, prompt, json, maxChars, messages, tools, toolChoice })
+ * => string | { text, model?, toolCalls? } | { error, retryAfterMs? } | null`); without it env KINO_AI_ERROR / KINO_AI_REPLY, else a canned sentence ("{}" for
  * json). [aiRevoked] (or KINO_AI_REVOKED=1) refuses every ask. The app's gates apply ([kitAiApi]): the origin, the request,
  * one in flight, perMinute, perDay, timeoutMs; an ask never throws.
  *
  * kino.device (Kino 0.9.55, contract.kinoDevice): [device] ("phone" or "tv", run.mjs --device), else env KINO_DEVICE,
  * else "phone". Anything else throws: a typo must not silently test the other UI.
  */
-export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang = "es-CO", device = undefined, storageFile = null, cookiesFile = null, secretsFile = null, config = {}, record = null, replay = null, fetchImpl = globalThis.fetch, metaFixture = undefined, tmdbKey = undefined, tmdbFixture = undefined, nuvioFixture = undefined, libraryFixture = undefined, libraryRevoked = false, callFunction = null, env = process.env, now = Date.now, syncCall = false, qrScan = undefined, visualBrowser = undefined, deliverScreenEvent = undefined, room = undefined, roomRevoked = false, ai = undefined, aiRevoked = false, identityRevoked = false, entryFile = null, noticesFile = null, notificationsRevoked = false, coinsRevoked = false, shared = undefined, jobsOn = [], protocol = undefined } = {}) {
+export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang = "es-CO", device = undefined, storageFile = null, cookiesFile = null, secretsFile = null, config = {}, record = null, replay = null, fetchImpl = globalThis.fetch, metaFixture = undefined, tmdbKey = undefined, tmdbFixture = undefined, thumbnailFixture = undefined, nuvioFixture = undefined, libraryFixture = undefined, libraryRevoked = false, callFunction = null, env = process.env, now = Date.now, syncCall = false, qrScan = undefined, visualBrowser = undefined, deliverScreenEvent = undefined, room = undefined, roomRevoked = false, ai = undefined, aiRevoked = false, identityRevoked = false, queueRevoked = false, entryFile = null, noticesFile = null, notificationsRevoked = false, coinsRevoked = false, shared = undefined, jobsOn = [], protocol = undefined, catalogFreeBytes = undefined } = {}) {
   const f = contract.fetch;
   // [syncCall]: this kino runs a syncProvider's syncPull/syncPush (contract.fetch.syncCall): its requests and responses may
   // carry the declared blob, ceil(sync.maxBlobBytes * 4/3) + envelopeChars, like the app; every other call keeps the defaults.
@@ -1155,7 +1196,9 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
 
   const isFormBody = (b) => Boolean(b && typeof b === "object" && b.form && typeof b.form === "object");
 
-  async function fetchGated(url, opts = {}) {
+  let connectToNoted = false;
+  // [internal] is Kino's own use (kino.catalog.importFile's download): { raw, cap, timeoutMs } -- the raw bytes, its own size cap and call timeout.
+  async function fetchGated(url, opts = {}, internal = {}) {
     const o = opts || {};
     let method = String(o.method === undefined ? "GET" : o.method).toUpperCase();
     if (!f.methods.includes(method)) throw kinoError("invalid_request", "method not allowed: " + method.slice(0, 20));
@@ -1198,6 +1241,15 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     if (size > maxRequestChars) throw kinoError("too_large", `request too large (over ${kb(maxRequestChars)})`);
     let current;
     try { current = new URL(String(url)); } catch { throw kinoError("invalid_request", "invalid URL: " + String(url).slice(0, 200)); }
+    // Kino 0.9.95 connectTo: the app's refusals, before any network. The kit's transport (Node's fetch) can't open the socket
+    // to another address with the URL's host kept for SNI, so a valid value is accepted and ignored (printed once).
+    if (o.connectTo !== undefined && o.connectTo !== null) {
+      // The app's order: shape (prelude), https (prelude), then public address (DefaultPluginHost).
+      if (typeof o.connectTo !== "string" || !/^[0-9.]{7,15}$/.test(o.connectTo) || o.connectTo.split(".").length !== 4) throw kinoError("invalid_request", "connectTo must be a public IPv4 address");
+      if (current.protocol !== "https:") throw kinoError("invalid_request", "connectTo needs an https URL");
+      if (!isPublicIpv4Literal(o.connectTo)) throw kinoError("invalid_request", "connectTo must be a public IPv4 address");
+      if (!connectToNoted) { connectToNoted = true; process.stderr.write("connectTo is not modelled by the kit\n"); }
+    }
     if (pluginSecrets) {
       // A typed cipher key (apiVersion 6) is for kino.crypto only: its marker anywhere in a request
       // (url, header names or values, any body) is refused before any substitution, like the app.
@@ -1287,7 +1339,7 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
         }
       } else {
         const requested = Math.trunc(Number(o.timeoutMs));
-        const timeoutMs = Number.isFinite(requested) && requested > 0 ? Math.min(requested, f.maxTimeoutMs) : f.defaultTimeoutMs;
+        const timeoutMs = internal.timeoutMs ?? (Number.isFinite(requested) && requested > 0 ? Math.min(requested, f.maxTimeoutMs) : f.defaultTimeoutMs);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         let r;
@@ -1376,7 +1428,8 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
           tape.push({ key, status, headers: storedHeaders, body: storedBody });
         }
       }
-      if (bytes.length > maxBodyBytes) throw kinoError("too_large", `response too large (over ${kb(maxBodyBytes)})`);
+      const bodyCap = internal.cap ?? maxBodyBytes;
+      if (bytes.length > bodyCap) throw kinoError("too_large", `response too large (over ${kb(bodyCap)})`);
       const location = headerList.find(([k]) => k === "location");
       if ([301, 302, 303, 307, 308].includes(status) && location && redirect === "follow") {
         if (status === 303 || ((status === 301 || status === 302) && method === "POST")) { method = "GET"; body = undefined; }
@@ -1384,6 +1437,7 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
         current = new URL(location[1], current);
         continue;
       }
+      if (internal.raw) return { status, bytes };
       const finalType = (headerList.find(([k]) => k === "content-type") || [])[1];
       const followsRedirect = [301, 302, 303, 307, 308].includes(status) && headerList.find(([k]) => k === "location") && redirect === "follow";
       if (stopAt !== null && !followsRedirect && !textual(finalType)) throw kinoError("invalid_request", "stopAt applies only to a text response");
@@ -1442,6 +1496,35 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
   const openKeyLike = (v) => (sealedIn(v) ? pluginSecrets.substitute(v) : v);
   const redactOut = (v) => (pluginSecrets ? pluginSecrets.redact(v) : v);
 
+  // Kino 0.9.95 "sha256-ctr", as PluginCrypto.kt: keystream block i = SHA-256(key || iv || counter(start + i)); encrypt and decrypt are one XOR.
+  function sha256Ctr(decrypt, typedEnc, p) {
+    if (p.aad != null) throw kinoError("crypto_error", "sha256-ctr does not accept aad");
+    const key = buf(openKeyLike(p.key), typedEnc || p.keyEncoding || "utf8", "key");
+    // An omitted or null iv is empty (the app's prelude drops null fields).
+    const iv = p.iv == null ? Buffer.alloc(0) : buf(p.iv, p.ivEncoding || "utf8", "iv");
+    const data = buf(p.data, p.inputEncoding || (decrypt ? "base64" : "utf8"), "data");
+    if (key.length < 1 || key.length > 64) throw kinoError("crypto_error", `the sha256-ctr key must be 1 to 64 bytes, it is ${key.length}`);
+    if (iv.length > 64) throw kinoError("crypto_error", `the sha256-ctr iv must be at most 64 bytes, it is ${iv.length}`);
+    // An absent or null counter means the defaults; anything else must be an object, as in the app.
+    if (p.counter != null && (typeof p.counter !== "object" || Array.isArray(p.counter))) throw kinoError("crypto_error", INVALID_CRYPTO);
+    const c = p.counter ?? {};
+    const width = c.bytes === undefined ? 4 : c.bytes, endian = c.endian === undefined ? "big" : c.endian;
+    if (width !== 4 && width !== 8) throw kinoError("crypto_error", INVALID_CRYPTO);
+    if (endian !== "big" && endian !== "little") throw kinoError("crypto_error", INVALID_CRYPTO);
+    const start = c.start === undefined ? 0 : c.start;
+    if (!Number.isSafeInteger(start) || start < 0 || (width === 4 && start > 0xFFFFFFFF)) throw kinoError("crypto_error", INVALID_CRYPTO);
+    const blocks = Math.ceil(data.length / 32);
+    // With start <= 2^53-1 an 8-byte counter cannot overflow, so only the 4-byte width is checked.
+    if (width === 4 && blocks > 0 && start + blocks - 1 > 0xFFFFFFFF) throw kinoError("crypto_error", "sha256-ctr counter overflows its width");
+    const res = Buffer.alloc(data.length), ctr = Buffer.alloc(width);
+    for (let b = 0; b < blocks; b++) {
+      const v = BigInt(start) + BigInt(b);
+      width === 4 ? (endian === "big" ? ctr.writeUInt32BE(Number(v)) : ctr.writeUInt32LE(Number(v))) : (endian === "big" ? ctr.writeBigUInt64BE(v) : ctr.writeBigUInt64LE(v));
+      const ks = createHash("sha256").update(key).update(iv).update(ctr).digest();
+      for (let i = b * 32, j = 0; i < data.length && j < 32; i++, j++) res[i] = data[i] ^ ks[j];
+    }
+    return redactOut(out(res, p.outputEncoding || (decrypt ? "utf8" : "base64")));
+  }
   function cipher(decrypt, alg, p = {}) {
     let typedEnc = null;
     if (pluginSecrets) {
@@ -1457,6 +1540,7 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
       if (sealedIn(p.key) && typedEnc === null && !String(alg).startsWith("aes-")) throw kinoError("crypto_error", SEALED_CRYPTO_REFUSED);
     }
     if (!k.ciphers.includes(alg)) throw kinoError("crypto_error", "unknown cipher: " + String(alg).slice(0, 20));
+    if (alg === "sha256-ctr") return sha256Ctr(decrypt, typedEnc, p);
     const key = buf(openKeyLike(p.key), typedEnc || p.keyEncoding || "utf8", "key");
     const data = buf(p.data, p.inputEncoding || (decrypt ? "base64" : "utf8"), "data");
     const bits = alg.startsWith("des") ? 192 : Number(alg.split("-")[1]);
@@ -1539,12 +1623,22 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     const input = buf(data, p.inputEncoding || "base64", "data");
     let raw;
     try {
-      raw = gunzipSync(input, { maxOutputLength: k.maxDataBytes });
+      raw = gunzipSync(input, { maxOutputLength: k.maxGunzipBytes });
     } catch (e) {
-      if (e && e.code === "ERR_BUFFER_TOO_LARGE") throw kinoError("crypto_error", "the unzipped data is over 5 MB");
+      if (e && e.code === "ERR_BUFFER_TOO_LARGE") throw kinoError("crypto_error", `the unzipped data is over ${kb(k.maxGunzipBytes)}`);
       throw kinoError("crypto_error", INVALID_CRYPTO);
     }
     return redactOut(out(raw, p.outputEncoding || "utf8"));
+  }
+  // Kino 0.9.95: data XORed with the key repeated over its length.
+  function xor(data, key, p = {}) {
+    refuseSealedAny(data, key);
+    const keyB = buf(key, p.keyEncoding || "utf8", "key"), dataB = buf(data, p.inputEncoding || "utf8", "data");
+    if (keyB.length === 0) throw kinoError("crypto_error", "xor needs a non-empty key");
+    if (dataB.length === 0) throw kinoError("crypto_error", "xor needs non-empty data");
+    const res = Buffer.alloc(dataB.length);
+    for (let i = 0; i < res.length; i++) res[i] = dataB[i] ^ keyB[i % keyB.length];
+    return redactOut(out(res, p.outputEncoding || "base64"));
   }
   function convert(data, from, to) {
     refuseSealedAny(data, from, to);
@@ -1598,7 +1692,7 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
       return redactOut(out(randomBytes(n), enc));
     },
     uuid: () => redactOut(randomUUID()),
-    ...(contract.apiVersion >= BYTES.apiVersion ? { aesIge, modPow, gunzip, convert, aesIgeVerify } : {}),
+    ...(contract.apiVersion >= BYTES.apiVersion ? { aesIge, modPow, gunzip, convert, aesIgeVerify, xor } : {}),
     // apiVersion 6's key pairs: the kit reports apiVersion contract.apiVersion, so they are here whenever the app's are.
     ...(contract.apiVersion >= KP.apiVersion ? keyPairApi({ pluginSecrets, buf }) : {}),
   });
@@ -1634,19 +1728,21 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     const repo = nuvioRepoAnswers[key];
     const offered = (Array.isArray(repo.available) ? repo.available : []).filter((o) => plainObject(o) && typeof o.id === "string" && o.id).slice(0, N.maxOffered);
     if (!nuvioInstalled.has(repoKey(query.repo))) nuvioInstalled.set(repoKey(query.repo), new Map());
-    return { repo, offered, installed: nuvioInstalled.get(repoKey(query.repo)) };
+    const isRemoved = (id) => repo.removed === true || offered.some((o) => o.id === id && o.removed === true);
+    return { repo, offered, installed: nuvioInstalled.get(repoKey(query.repo)), isRemoved };
   }
   const nuvioApi = Object.freeze({
     async available(query) {
-      const { offered, installed } = await nuvioRepo(query);
+      const { offered, installed, isRemoved } = await nuvioRepo(query);
       return offered.map((o) => ({
         id: o.id, name: String(o.name || o.id), description: String(o.description || "").slice(0, 120),
         types: Array.isArray(o.types) ? o.types.map(String) : [], languages: Array.isArray(o.languages) ? o.languages.map(String) : [],
         compatible: o.compatible !== false, installed: installed.has(o.id),
+        ...(!installed.has(o.id) && isRemoved(o.id) ? { removed: true } : {}),
       }));
     },
     async use(query) {
-      const { offered, installed } = await nuvioRepo(query);
+      const { offered, installed, isRemoved } = await nuvioRepo(query);
       if (!Array.isArray(query.scrapers) || !query.scrapers.length || query.scrapers.length > N.maxUse || !query.scrapers.every((s) => typeof s === "string" && s)) {
         throw kinoError("invalid_request", `kino.nuvio.use needs "scrapers": 1 to ${N.maxUse} scraper ids`);
       }
@@ -1654,7 +1750,9 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
       const failed = [];
       for (const id of query.scrapers) {
         const o = offered.find((x) => x.id === id);
-        if (!o) failed.push({ id, code: "not_found", message: "the repository offers no such scraper" });
+        if (installed.has(id)) ready.push(id);
+        else if (isRemoved(id)) failed.push({ id, code: N.removedCode, message: "the person removed this scraper" });
+        else if (!o) failed.push({ id, code: "not_found", message: "the repository offers no such scraper" });
         else if (o.compatible === false) failed.push({ id, code: "refused", message: "Kino does not use this scraper (it needs torrents)" });
         else { if (!installed.has(id)) installed.set(id, { id, name: String(o.name || id) }); ready.push(id); }
       }
@@ -1783,6 +1881,50 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     return body;
   }
 
+  // --- kino.image.thumbnail (Kino 0.9.84): the app downloads under the plugin's own fetch rules and re-encodes a small JPEG
+  // natively. Node has no image codec, so the kit downloads the same way (kino.fetch: hosts, https, budget) and answers the
+  // bytes as a data: address ONLY when they already are a JPEG or PNG within maxWidth and maxBytes; anything else is
+  // `kit_unsupported` (the app does it). KINO_THUMBNAIL_FIXTURE=<file> (or the thumbnailFixture option) answers that file. ---
+  const IM = contract.kinoImage;
+  const imageBucket = tokenBucket(IM.perMinute, 60_000, now);
+  const thumbnailFixtureFile = thumbnailFixture === undefined ? env.KINO_THUMBNAIL_FIXTURE : thumbnailFixture;
+  const unsupported = (why) => {
+    writeErr(`kino.image.thumbnail: the kit can't make a thumbnail (${why}); in the Kino app it works for any JPEG, PNG, WebP or GIF. Use KINO_THUMBNAIL_FIXTURE=<file> to try your plugin offline.`);
+    return kinoError("kit_unsupported", `the kit has no image codec (${why}); in the Kino app this works`);
+  };
+  async function imageThumbnail(url, options) {
+    await null;
+    const req = kinoImageRequest(url, options);
+    if (!imageBucket.take()) throw kinoError("rate_limited", `too many kino.image calls (at most ${IM.perMinute} a minute); wait a moment`);
+    if (typeof thumbnailFixtureFile === "string" && thumbnailFixtureFile) {
+      if (!existsSync(thumbnailFixtureFile)) throw kinoError("not_found", "KINO_THUMBNAIL_FIXTURE doesn't exist: " + thumbnailFixtureFile.slice(0, 200));
+      return IM.output + readFileSync(thumbnailFixtureFile).toString("base64");
+    }
+    let r;
+    try {
+      r = await fetchGated(req.url, { method: "GET" });
+    } catch (e) {
+      // The plugin's own fetch rules decide: its codes pass through (host_not_allowed, timeout, network, too_large, rate_limited).
+      const c = e && e.code;
+      throw kinoError(c === "invalid_request" ? "bad_request" : IM.errorCodes.includes(c) ? c : "network", e && e.message);
+    }
+    if (!r.ok) throw kinoError(r.status === 404 || r.status === 410 ? "not_found" : "network", `the picture's server answered ${r.status}`);
+    if (r.truncated) throw kinoError("too_large", "the picture is over " + kb(IM.maxDownloadBytes));
+    const bytes = Buffer.from(r.base64(), "base64");
+    if (bytes.length > IM.maxDownloadBytes) throw kinoError("too_large", "the picture is over " + kb(IM.maxDownloadBytes));
+    const info = kitImageSize(bytes);
+    if (!info) {
+      const gif = bytes.length > 4 && bytes.subarray(0, 4).toString("latin1") === "GIF8";
+      const webp = bytes.length > 12 && bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP";
+      if (gif || webp) throw unsupported(gif ? "a GIF needs re-encoding" : "a WebP needs re-encoding");
+      throw kinoError("not_image", "that address is not a JPEG, PNG, WebP or GIF picture");
+    }
+    if (info.w > req.maxWidth) throw unsupported(`the picture is ${info.w} px wide, over maxWidth ${req.maxWidth}`);
+    if (bytes.length > req.maxBytes) throw unsupported(`the picture is ${bytes.length} bytes, over maxBytes ${req.maxBytes}`);
+    // The app always answers a JPEG; the kit can only hand a PNG back as the PNG it is.
+    return (info.type === "png" ? "data:image/png;base64," : IM.output) + bytes.toString("base64");
+  }
+
   // --- kino.library (apiVersion 14, capability "library"): the app reads the active profile's history and favorites; the kit
   // answers from a fixture with the app's rules (PluginLibraryBridge), so a plugin sees the same refusals and the same shape.
   const LB = contract.kinoLibrary;
@@ -1815,9 +1957,10 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     if (!(manifest.capabilities || []).includes(LB.capability) || libraryOff) {
       throw kinoError("permission_denied", 'kino.library needs the "library" capability, approved by the person');
     }
-    // Task 8q: a job's own run (run.mjs ... job) reads it too, with the same approval (PluginLibrary.FROM_JOB).
-    if (syncCall || (callFunction !== null && !LB.fromFunctions.includes(callFunction) && callFunction !== contract.kinoJobs.export)) {
-      throw kinoError("permission_denied", `kino.library only answers while the person uses the plugin (${LB.fromFunctions.join(", ")})`);
+    // Task 8q: a job's own run (run.mjs ... job) reads it too, with the same approval (PluginLibrary.FROM_JOB, "job" in
+    // contract.kinoLibrary.fromFunctions); the app's message names only the person's own exports.
+    if (syncCall || (callFunction !== null && !LB.fromFunctions.includes(callFunction))) {
+      throw kinoError("permission_denied", `kino.library only answers while the person uses the plugin (${LB.fromFunctions.filter((f) => f !== contract.kinoJobs.export).join(", ")})`);
     }
   }
   // kino.library.stats (apiVersion 17, "Tu mes en Kino", contract.kinoLibrary.stats): the fixture's `stats` is { "yyyy-mm": month }; a
@@ -1934,6 +2077,205 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     },
   });
 
+  // --- kino.manage (apiVersion 31, capability "manage"): the kit installs nothing, so a manager manages nothing here: updates()
+  // answers an empty list and updateAll() starts no pass. Test the real thing in Kino (a manager pinned to an author key).
+  const manageApi = Object.freeze({
+    async updates() { await null; return { plugins: [], running: false, lastRun: null, lastResult: [] }; },
+    async updateAll(opts) {
+      await null;
+      if (opts !== undefined && opts !== null && (typeof opts !== "object" || Array.isArray(opts))) { const e = new Error("kino.manage.updateAll: opts must be an object"); e.code = "bad_request"; throw e; }
+      return { started: false, running: false };
+    },
+  });
+  // --- kino.vault (apiVersion 28, capability "vault"): the plugin's own sealed secret. The real Kino runs the whole
+  // exchange and resolves it by (pluginId, author); the kit hands back a fake you set with KINO_VAULT_SECRET (the JSON
+  // secret) or makes get() throw KINO_VAULT_ERROR (a code like not_member, not_found or rate_limited). ---
+  const vaultApi = Object.freeze({
+    get: async () => {
+      await null;
+      const code = env.KINO_VAULT_ERROR;
+      if (code) { const e = new Error(`kino.vault.get: ${code}`); e.code = code; throw e; }
+      const raw = env.KINO_VAULT_SECRET;
+      if (raw === undefined || raw === "") return null;
+      try { return JSON.parse(raw); } catch { return raw; }
+    },
+  });
+
+  // --- kino.player.queue (apiVersion 32, capability "queue"): the plugin's own music queue. The app's MusicQueueState and
+  // PluginQueueBridge run the rules (queue.mjs mirrors them; test/queue-cases.json is the table both run); the kit holds one fake
+  // queue you drive with `queue` (seed, press, next, askUpNext...). Present from the plugin's feature apiVersion 32 like
+  // kino.vault (typeof kino.player === "object"); without the approved capability, switched off (KINO_QUEUE_REVOKED=1) or in a
+  // job every call rejects not_allowed. Reads answer in any call while the plugin's music plays; a write only inside the
+  // person's press (screenEvent, panelAction, playerSlotAction), whatever playerControl says. ---
+  const QQ = contract.kinoQueue;
+  const queueOff = queueRevoked || env.KINO_QUEUE_REVOKED === "1";
+  const queueGranted = () => (manifest.capabilities || []).includes(QQ.capability) && featureApiVersion(manifest) >= QQ.apiVersion && !queueOff;
+  let queueState = null;
+  const queueEvents = [];
+  const queueLog = (line) => kinoLog(line);
+  const queueCtx = () => ({ servers: servers.map((s) => s.toString()), imageRefs: allowsImageRefs(manifest) });
+  const queueRefuse = (code, message) => kinoError(code, message.startsWith("kino.player.queue") ? message : `kino.player.queue: ${message}`);
+  const queueSnapshot = () => queueState.toJson();
+  const recordQueueChanged = (reason) => queueEvents.push({ type: "queueChanged", reason, upcoming: queueState.upcoming.length, history: queueState.history.length });
+  const recordTrackChanged = () => queueEvents.push({ type: "trackChanged", track: queueEntryJson(queueState.current), index: queueState.history.length });
+  /** PluginQueueBridge.answer, check for check: the grant, a queue of this plugin's music, the write gate, the request, the change. */
+  const queueAnswer = (req) => {
+    if (!queueGranted()) throw queueRefuse("not_allowed", QQ.notAllowedMessage);
+    if (queueState === null) throw queueRefuse("not_playing", QQ.notPlayingMessage);
+    const text = JSON.stringify(req);
+    if (text.length > QQ.maxRequestChars) throw queueRefuse("invalid_request", "the request is too large");
+    const r = JSON.parse(text);
+    if (r.op === "list") return queueSnapshot();
+    if (!QQ.writes.includes(r.op)) throw queueRefuse("invalid_request", "unknown operation");
+    const o = currentQueueOrigin();
+    if (!queueWriteAllowed({ ...o, fn: o.fn ?? callFunction ?? undefined })) throw queueRefuse("not_allowed", QQ.writeRefusedMessage);
+    const queueId = () => (typeof r.queueId === "string" && r.queueId.length > 0 && r.queueId.length <= 64 ? r.queueId : null);
+    const done = (reason) => { recordQueueChanged(reason); return queueSnapshot(); };
+    try {
+      switch (r.op) {
+        case "add": {
+          if (!Array.isArray(r.tracks)) throw queueRefuse("invalid_request", "add takes tracks: an array");
+          if (r.tracks.length === 0) throw queueRefuse("invalid_request", "add takes at least one track");
+          if (r.tracks.length > QQ.maxPerCall) throw queueRefuse("too_many", `at most ${QQ.maxPerCall} tracks in one call`);
+          const position = r.position === undefined || r.position === null || r.position === "end" ? "end" : r.position === "next" ? "next" : null;
+          if (position === null) throw queueRefuse("invalid_request", `position is "next" or "end" (got ${String(r.position).slice(0, 20)})`);
+          const parsed = queueTracksOf(r.tracks, queueCtx());
+          if (!parsed.tracks.length) throw queueRefuse("invalid_request", "none of the tracks has a ref");
+          queueState.add(parsed.tracks, position);
+          return done("added");
+        }
+        case "remove": {
+          const id = queueId();
+          if (id === null) throw queueRefuse("invalid_request", "remove takes a queueId");
+          queueState.remove(id);
+          return done("removed");
+        }
+        case "move": {
+          const id = queueId();
+          if (id === null) throw queueRefuse("invalid_request", "move takes a queueId");
+          if (!Number.isInteger(r.toIndex) || Math.abs(r.toIndex) > 2147483647) throw queueRefuse("invalid_request", "move takes an integer toIndex");
+          queueState.move(id, r.toIndex);
+          return done("moved");
+        }
+        case "playAt": {
+          const id = queueId();
+          if (id === null) throw queueRefuse("invalid_request", "playAt takes a queueId");
+          const before = queueState.current.queueId;
+          if (queueState.playAt(id) === null) throw queueRefuse("not_found", "track not found in the queue");
+          const snapshot = done("playAt");
+          if (queueState.current.queueId !== before) recordTrackChanged();
+          return snapshot;
+        }
+        default:
+          queueState.clear();
+          return done("cleared");
+      }
+    } catch (e) {
+      if (e instanceof QueueRefused) throw queueRefuse(e.code, e.message);
+      throw e;
+    }
+  };
+  // The prelude's own checks come first, before anything reaches Kino (prelude.js queueAdd).
+  const queueCall = async (req) => { await null; return queueAnswer(req); };
+  const playerApi = Object.freeze({
+    queue: Object.freeze({
+      list: async () => queueCall({ op: "list" }),
+      add: async (tracks, options) => {
+        await null;
+        if (!Array.isArray(tracks)) throw kinoError("invalid_request", "kino.player.queue.add takes an array of tracks");
+        if (tracks.length > QQ.maxPerCall) throw kinoError("too_many", `kino.player.queue.add takes at most ${QQ.maxPerCall} tracks`);
+        const req = { op: "add", tracks };
+        if (options !== null && typeof options === "object" && options.position !== undefined) req.position = options.position;
+        return queueCall(req);
+      },
+      remove: async (queueId) => queueCall({ op: "remove", queueId }),
+      move: async (queueId, toIndex) => queueCall({ op: "move", queueId, toIndex }),
+      playAt: async (queueId) => queueCall({ op: "playAt", queueId }),
+      clear: async () => queueCall({ op: "clear" }),
+    }),
+  });
+  const queueTrackOfSeed = (e, own) => {
+    const t = typeof e === "string" ? { ref: e } : e;
+    return { track: { ref: t.ref, title: t.title ?? t.ref, artist: t.artist ?? "", still: t.still ?? "", runtimeMinutes: t.runtimeMinutes ?? 0, ...(t.ids ? { ids: t.ids } : {}) }, fromLibrary: !(own || t.own === true) };
+  };
+  const queueDriver = {
+    /** A fake `timeoutMs` for askUpNext: contract.kinoQueue.timeoutMs. */
+    timeoutMs: QQ.timeoutMs,
+    /** The plugin askUpNext() asks when none is given (an object with the exports, as loadPlugin returns). */
+    plugin: null,
+    /** What a plugin's playerEvent would be told, in order: { type: "trackChanged", track, index } and { type: "queueChanged", reason, upcoming, history }. */
+    events: queueEvents,
+    /**
+     * An album or a lone track starts playing: `{ current, upcoming?, history? }`, each entry a ref or a track object. Entries are
+     * the album's library rows (never cut, never counted); `{ ref, own: true }` stands for a track the plugin put in itself.
+     */
+    seed({ current, upcoming = [], history = [] }) {
+      queueEvents.length = 0;
+      queueState = MusicQueueState.seed(queueTrackOfSeed(current), history.map((e) => queueTrackOfSeed(e)), upcoming.map((e) => queueTrackOfSeed(e)));
+      // QueuePlayback.announce: the queue's first current track is told to the plugin once, as every later one is.
+      recordTrackChanged();
+      return queueDriver;
+    },
+    /** The queue ends (something else plays, or the person stops): the plugin's calls answer not_playing. */
+    end() { queueState = null; },
+    get state() { return queueState; },
+    granted: queueGranted,
+    /** Runs `fn` as the person's own press in export `as` (default screenEvent; or panelAction, playerSlotAction): the only calls that may write. */
+    press(fn, { as = "screenEvent" } = {}) {
+      if (as === "screenEvent") return kitCall.run(as, () => kitScreenCall.run({ press: true, tick: false }, fn));
+      return kitCall.run(as, () => kitPanelPress.run(true, fn));
+    },
+    /** The player moves on to the next / previous track of the queue (a trackChanged for the plugin); null at the end. */
+    next() { const e = queueState.next(); if (e) recordTrackChanged(); return e && e.track; },
+    previous() { const e = queueState.previous(); if (e) recordTrackChanged(); return e && e.track; },
+    markAsking() { queueState.markAsking(); },
+    appendUpNext(tracks) {
+      const kept = queueTracksOf(tracks, queueCtx()).tracks;
+      queueState.appendUpNext(kept);
+      // QueuePlayback.maybeAskUpNext: any non-empty answer is an onChanged("upNext"), even when none of it fits.
+      if (kept.length) recordQueueChanged("upNext");
+    },
+    upNextFailed() { queueState.upNextFailed(); },
+    wantsUpNext() { return queueState !== null && queueState.wantsUpNext(); },
+    get suppressed() { return queueState.suppressed; },
+    set suppressed(v) { queueState.suppressed = v === true; },
+    /**
+     * Kino asks the plugin what plays next, as PluginUpNextSource does: only a granted plugin that exports upNext, while the queue
+     * wants it (no upcoming, fewer than maxEmptyUpNext empty or failed answers in a row, not suppressed). Resolves
+     * `{ answer: "tracks" | "empty" | "failed" | "notAsked", tracks, dropped }`; the tracks are appended to the queue.
+     */
+    async askUpNext(plugin = queueDriver.plugin) {
+      const none = { answer: "notAsked", tracks: [], dropped: 0 };
+      if (queueState === null || !queueGranted() || !plugin || typeof plugin[QQ.exports.upNext] !== "function" || !queueState.wantsUpNext()) return none;
+      queueState.markAsking();
+      const arg = JSON.parse(JSON.stringify({ current: queueEntryJson(queueState.current), queue: queueSnapshot() }));
+      let timer;
+      let out;
+      try {
+        out = await Promise.race([
+          kitCall.run(QQ.exports.upNext, () => plugin[QQ.exports.upNext](arg)),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`upNext: still busy after ${queueDriver.timeoutMs} ms`)), queueDriver.timeoutMs); }),
+        ]);
+      } catch (e) {
+        queueLog(`upNext failed: ${e && e.message}`);
+        queueState.upNextFailed();
+        return { ...none, answer: "failed" };
+      } finally { clearTimeout(timer); }
+      let text;
+      try { text = out === undefined ? "" : JSON.stringify(out); } catch { text = undefined; }
+      if (text === undefined || (text !== "" && text !== "null" && !(out !== null && typeof out === "object"))) {
+        // Not JSON the app can read as an object or an array.
+        queueState.upNextFailed();
+        return { ...none, answer: "failed" };
+      }
+      const list = queueTracksOf(out !== null && typeof out === "object" && !Array.isArray(out) ? out.tracks : null, queueCtx());
+      queueState.appendUpNext(list.tracks);
+      if (!list.tracks.length) return { answer: "empty", tracks: [], dropped: list.dropped };
+      recordQueueChanged("upNext");
+      return { answer: "tracks", tracks: list.tracks, dropped: list.dropped };
+    },
+  };
+
   // --- kino.ws (apiVersion 13, capability "socket"): the app's PluginWebSocket over Node's global WebSocket. wss:// only,
   // a host the manifest declares (never an IP literal or a local name, which cannot be declared), at most
   // contract.socket.maxSockets open, at most contract.socket.maxQueuedBytes queued unread (then `limit`). ---
@@ -2035,7 +2377,24 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
 
   // --- kino.catalog (apiVersion 13, capability "catalog"): the app's PluginCatalogDb mirrored in memory (catalogAnswer
   // below), behind the same wrapper the app's prelude.js puts in front of it. Undefined without the capability. ---
-  const catalogApi = (manifest.capabilities || []).includes("catalog") ? catalogKino(newCatalogState()) : null;
+  // A manifest with "catalogLarge": true (beside the capability) gets contract.catalog.large's limits and the free-space guard:
+  // the `catalogFreeBytes` option is the device's free bytes (a number, or a function answering one), else the kit's own disk.
+  const catalogApi = (manifest.capabilities || []).includes("catalog")
+    ? catalogKino(newCatalogState(undefined, { large: manifest.catalogLarge === true, freeBytes: catalogFreeBytes }), {
+      // kino.catalog.importFile: the download is kino.fetch's own gated path; a sealed key marker opens here, never reaching the plugin.
+      download: async (url) => {
+        // Its own cap (32 MiB) and 10 min call, the raw bytes: not kino.fetch's body cap, timeout or redacted twin.
+        const r = await fetchGated(url, {}, { raw: true, cap: contract.catalog.importMaxFileBytes, timeoutMs: 600000 });
+        if (r.status < 200 || r.status > 299) throw Object.assign(new Error("HTTP " + r.status), { code: "network" });
+        return r.bytes;
+      },
+      openKey: (key, keyEncoding) => {
+        const sealed = pluginSecrets && pluginSecrets.containsMarker(key);
+        return { plain: sealed ? pluginSecrets.substitute(key) : key, encoding: (sealed && pluginSecrets.cipherKeyEncoding(key)) || keyEncoding || "hex" };
+      },
+      now,
+    })
+    : null;
 
   // --- kino.qr (apiVersion 13, capability "qrScan"): the app's PluginQrScanner behind its prelude wrapper. Node has no
   // camera: the `qrScan` option of createKino is the person, `async ({ title, titleEn }) =>` the scanned text or null (a
@@ -2087,6 +2446,134 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
       }
     };
     return Object.freeze({ scan });
+  })();
+
+  // --- kino.theme (apiVersion 37, contract.theme): the function form of go.applyImageTheme. The app asks the person in its own
+  // sheet; the kit has no person, so it prints what Kino would do and answers { applied: true }. The request is the go's value,
+  // checked by the shared validator (a TypeError, as the prelude throws). Where it may run is the QR rule minus panelAction.
+  const themeApi = (() => {
+    if (featureApiVersion(manifest) < contract.theme.apiVersion) return null;
+    const T = contract.theme;
+    const call = async (fn, o) => {
+      await null;
+      if (o === null || typeof o !== "object" || Array.isArray(o)) throw new TypeError(`kino.theme.${fn} takes an object`);
+      const { name, colors, fit, dim } = o;
+      let image;
+      if (fn === "applyFromUrl") image = { url: o.url };
+      else {
+        if (typeof o.base64 !== "string") throw new TypeError("kino.theme.applyFromImage: base64 must be a string");
+        // Prelude's cap: the base64 of maxDataBytes, a data: prefix not counted.
+        if (o.base64.replace(/^data:[^,]*,/, "").length > Math.ceil(T.maxDataBytes / 3) * 4) throw new TypeError(`kino.theme.applyFromImage: base64 is over ${T.maxDataBytes} bytes`);
+        image = { data: o.base64, ...(o.mime !== undefined ? { mime: o.mime } : {}) };
+      }
+      let why = null;
+      const go = applyImageThemeGoOf({ name, image, ...(colors !== undefined ? { colors } : {}), ...(fit !== undefined ? { fit } : {}), ...(dim !== undefined ? { dim } : {}) }, true, (m) => { why = m; });
+      if (go === null) throw new TypeError(`kino.theme.${fn}: ${why}`);
+      const o2 = currentQrOrigin();
+      if (!T.fromExports.includes(o2.fn) || !qrScanOriginAllowed(o2)) return { applied: false, error: "not_allowed" };
+      process.stderr.write(`· kino.theme: Kino would ${go.image.url ? `fetch ${go.image.url}` : `decode the ${go.image.mime} you sent`}, and ask the person "${go.name}"\n`);
+      return { applied: true };
+    };
+    return Object.freeze({ applyFromUrl: (o) => call("applyFromUrl", o), applyFromImage: (o) => call("applyFromImage", o) });
+  })();
+
+  // --- kino.progress (apiVersion 22, capability "progress"): the app's PluginProgress (the argument rules), PluginProgressStore
+  // (what is kept) and PluginProgressBridge (the answers), in memory for this run. Kino draws nothing from it: the plugin builds
+  // its own shelf from `list`, and `resume` is its own opaque JSON that is handed back as it was set. Limits and codes are
+  // contract.kinoProgress. The kit writes nothing to disk, so "at most every 2 s" and the 20 sets a second (coalesced in the app,
+  // never an error) have nothing to do here. A poster is kept only when it is an https address; anything else costs only the poster. ---
+  const progressApi = (() => {
+    if (!(manifest.capabilities || []).includes(contract.kinoProgress.capability)) return null;
+    const G = contract.kinoProgress;
+    const MAX_TITLE_CHARS = 200; // PluginOutput.MAX_TITLE_CHARS, the app's cap for an item's title
+    const idRe = new RegExp(G.idPattern);
+    const rows = new Map(); // id -> { fraction ppm, title, poster, label, labelEn, resume (JSON text), done, at }
+    const err = (code, message) => kinoError(code, `kino.progress: ${message}`);
+    const bad = (message) => err("bad_request", message);
+    const ppm = (f) => Math.min(1_000_000, Math.max(0, Math.round(f * 1_000_000)));
+    const unit = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null);
+    const text = (o, key, max) => {
+      const v = o[key];
+      if (v === undefined || v === null) return null;
+      if (typeof v !== "string") throw bad(`${key} must be a string`);
+      if (v.length > max) throw bad(`${key} is over ${max} characters`);
+      return v;
+    };
+    const idOf = (id) => {
+      if (typeof id !== "string" || !idRe.test(id)) throw bad("id must be 1 to 128 characters of A-Z a-z 0-9 . _ ~ -");
+      return id;
+    };
+    const view = (id, r) => ({
+      id, fraction: r.ppm / 1_000_000, done: r.done, updatedAtMs: r.at,
+      ...(r.title !== null ? { title: r.title } : {}),
+      ...(r.poster !== null ? { poster: r.poster } : {}),
+      ...(r.label !== null ? { label: r.label } : {}),
+      ...(r.labelEn !== null ? { labelEn: r.labelEn } : {}),
+      ...(r.resume !== null ? { resume: JSON.parse(r.resume) } : {}),
+    });
+    const set = async (o) => {
+      if (o === null || typeof o !== "object" || Array.isArray(o)) throw bad("the argument must be an object");
+      const id = idOf(o.id);
+      const fraction = unit(o.fraction);
+      if (fraction === null) throw bad("fraction must be a finite number from 0 to 1");
+      const title = text(o, "title", MAX_TITLE_CHARS);
+      const label = text(o, "label", G.maxLabelChars);
+      const labelEn = text(o, "labelEn", G.maxLabelChars);
+      // The app seals a KinoImageRef of this plugin ({ source: "plugin", handle }) into an address of its own and keeps an https
+      // string; the kit keeps the same two (a ref as a stand-in string). Anything else costs only the poster.
+      const ref = o.poster !== null && typeof o.poster === "object" && o.poster.source === "plugin" && typeof o.poster.handle === "string" && o.poster.handle ? `kino-image:plugin:${o.poster.handle}` : null;
+      const poster = ref ?? (typeof o.poster === "string" && /^https:\/\/[^\s/]+/i.test(o.poster) ? o.poster : null);
+      let resume = null;
+      if (o.resume !== undefined && o.resume !== null) {
+        let s;
+        try { s = JSON.stringify(o.resume); } catch { s = undefined; }
+        if (typeof s !== "string") throw bad("resume must be a JSON value");
+        if (Buffer.byteLength(s, "utf8") > G.maxResumeBytes) throw err("too_large", `resume is over ${G.maxResumeBytes} bytes`);
+        resume = s;
+      }
+      if (o.done !== undefined && o.done !== null && typeof o.done !== "boolean") throw bad("done must be a boolean");
+      const doneAt = o.doneAt === undefined || o.doneAt === null ? null : unit(o.doneAt);
+      if (o.doneAt !== undefined && o.doneAt !== null && doneAt === null) throw bad("doneAt must be a finite number from 0 to 1");
+      const done = typeof o.done === "boolean" ? o.done : fraction >= (doneAt ?? G.doneAtDefault);
+
+      const live = rows.get(id);
+      const next = { ppm: ppm(fraction), title: title ?? live?.title ?? null, poster: poster ?? live?.poster ?? null, label, labelEn, resume, done, at: now() };
+      if (live && ["ppm", "title", "poster", "label", "labelEn", "resume", "done"].every((k) => live[k] === next[k])) return;
+      rows.delete(id); // a re-set moves to the end, so ties in the activity time keep the order the sets came in
+      rows.set(id, next);
+      // Over the cap, the oldest by last activity go (the first of equals is the one set earliest).
+      while (rows.size > G.maxElements) {
+        let oldest = null;
+        for (const [k, r] of rows) if (oldest === null || r.at < rows.get(oldest).at) oldest = k;
+        rows.delete(oldest);
+      }
+    };
+    const get = async (id) => {
+      const r = rows.get(idOf(id));
+      return r ? Object.freeze(view(id, r)) : null;
+    };
+    const clear = async (id) => { rows.delete(idOf(id)); };
+    const list = async (options) => {
+      let limit = G.listLimitDefault;
+      let since = 0;
+      if (options !== undefined && options !== null) {
+        if (typeof options !== "object" || Array.isArray(options)) throw bad("the options must be an object");
+        if (options.limit !== undefined && options.limit !== null) {
+          const l = options.limit;
+          if (typeof l !== "number" || !Number.isInteger(l) || l < 1 || l > G.listLimitMax) throw bad(`limit must be a whole number from 1 to ${G.listLimitMax}`);
+          limit = l;
+        }
+        if (options.sinceMs !== undefined && options.sinceMs !== null) {
+          const s = options.sinceMs;
+          if (typeof s !== "number" || !Number.isFinite(s) || s < 0) throw bad("sinceMs must be a finite number >= 0");
+          since = s;
+        }
+      }
+      return [...rows].filter(([, r]) => r.at >= since)
+        .sort(([ia, a], [ib, b]) => b.at - a.at || (ia < ib ? -1 : ia > ib ? 1 : 0))
+        .slice(0, limit).map(([id, r]) => Object.freeze(view(id, r)));
+    };
+    return Object.freeze({ set, get, clear, list });
   })();
 
   // --- kino.files (apiVersion 21, capability "files"): the app's PluginFilesBridge behind its prelude wrapper. Node has no picker:
@@ -2206,16 +2693,21 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     const secretMax = Object.fromEntries(passwords.map((x) => [x.key, contract.settings.types.password.maxChars]));
     const available = typeof visualBrowser === "function";
     let open = false;
+    // With an approved fetchHosts "any" the sheet names the start URL's host first when no declared host covers it (no new text).
+    const sheetHosts = (url) => {
+      const h = new URL(url).hostname;
+      return [...(anyHost && !hostMatches(h, manifest.hosts || []) ? [h] : []), ...(manifest.hosts || [])];
+    };
     const openWindow = async (options) => {
       await null;
-      const parsed = visualBrowserOptions(options, manifest.hosts || [], passwords.map((x) => x.key));
+      const parsed = visualBrowserOptions(options, manifest.hosts || [], passwords.map((x) => x.key), anyHost);
       if (parsed.error) throw kinoError("bad_args", parsed.error);
       if (!available) throw kinoError("unavailable", "kino.visualBrowser.open: this device can't open a browser window for the person (without a WebView to show it on)");
       if (!qrScanOriginAllowed(currentQrOrigin())) throw kinoError("forbidden", VISUAL_BROWSER_ONLY_FROM);
       if (open) throw kinoError("busy", "kino.visualBrowser.open: a window is already open");
       open = true;
       try {
-        const r = (await visualBrowser({ options: parsed.options, hosts: [...(manifest.hosts || [])] })) || { status: "closed" };
+        const r = (await visualBrowser({ options: parsed.options, hosts: sheetHosts(parsed.options.url) })) || { status: "closed" };
         // thenEvent: after the write, the `deliverScreenEvent(name, arg)` option of createKino stands in for the open screen's session.
         const fromScreen = currentQrOrigin().screen;
         const answer = visualBrowserAnswer(parsed.options, r, (pieces, then) => {
@@ -2238,6 +2730,8 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     apiVersion: contract.apiVersion,
     appVersion,
     lang,
+    // contract.additiveFromApp["kino.pluginApiVersion"]: the plugin's feature apiVersion (base or highest applied enhancement).
+    pluginApiVersion: featureApiVersion(manifest),
     // Kino 0.9.55 (contract.additiveFromApp["kino.fetchAnyHost"]): true when this install's kino.fetch reaches any public host.
     fetchAnyHost: anyHost,
     // Kino 0.9.55 (contract.additiveFromApp["kino.device"]): the UI Kino shows, "phone" or "tv".
@@ -2248,9 +2742,11 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     sync: kinoSync,
     // apiVersion 14 (contract.manifest.screen.widgets): the widgets this Kino draws (their older names) and the type names the
     // docs list (contract.manifest.screen.aliases.names), for feature detection; `version` is the screen contract's own, 1
-    // until a widget changes meaning.
-    screen: Object.freeze({ widgets: Object.freeze([...contract.manifest.screen.widgets]), names: Object.freeze([...contract.manifest.screen.aliases.names]), version: 1 }),
+    // until a widget changes meaning. httpImages (contract.additiveFromApp["kino.screen.httpImages"], Kino 0.9.88):
+    // a screen's pictures may be http on a public host, as a poster; the kit checks them that way (screen.mjs screenPicture).
+    screen: Object.freeze({ widgets: Object.freeze([...contract.manifest.screen.widgets]), names: Object.freeze([...contract.manifest.screen.aliases.names]), version: 1, [contract.manifest.screen.httpImages.flag]: true }),
     fetch: fetchGated,
+    fetchConnectTo: true,
     html: Object.freeze({
       select() {
         throw new Error("kino.html.select only exists inside Kino (it uses Jsoup): test it by installing the plugin in the app");
@@ -2307,6 +2803,8 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     ...(catalogApi ? { catalog: catalogApi } : {}),
     // apiVersion 13, capability "qrScan": undefined without it, like the app.
     ...(qrApi ? { qr: qrApi } : {}),
+    // apiVersion 37: undefined below it, like the app.
+    ...(themeApi ? { theme: themeApi } : {}),
     // apiVersion 20, manifest "visualBrowser": undefined without it, like the app.
     ...(visualBrowserApi ? { visualBrowser: visualBrowserApi } : {}),
     cookies: Object.freeze({
@@ -2340,6 +2838,8 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     // byTitle: true is Kino 0.9.55's feature flag (contract.additiveFromApp["kino.meta.byTitle"]).
     meta: manifest.apiVersion >= contract.kinoMeta.byTitle.apiVersion ? Object.assign(meta, { byTitle: true }) : meta,
     tmdb,
+    // Kino 0.9.84 (no new apiVersion, contract.kinoImage): a small picture from an address, Kino's work in the app.
+    image: Object.freeze({ thumbnail: imageThumbnail }),
     // Kino 0.9.71 (apiVersion 11, capability "nuvio"): the scrapers of the Nuvio repositories the manifest names. Feature-detect
     // it: typeof kino.nuvio === "object".
     nuvio: nuvioApi,
@@ -2354,12 +2854,20 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
     ...(featureApiVersion(manifest) >= contract.kinoAi.apiVersion ? { ai: aiApi } : {}),
     // apiVersion 15 (contract.kinoIdentity): present on every apiVersion 15 kino, like the app's (typeof kino.identity === "object").
     ...(featureApiVersion(manifest) >= contract.kinoIdentity.apiVersion ? { identity: identityApi } : {}),
+    // apiVersion 28 (contract.kinoVault): present on every apiVersion 28 kino (typeof kino.vault === "object").
+    ...(featureApiVersion(manifest) >= contract.kinoVault.apiVersion ? { vault: vaultApi } : {}),
+    // apiVersion 31 (contract.kinoManage): present on every apiVersion 31 kino (typeof kino.manage === "object").
+    ...(featureApiVersion(manifest) >= contract.kinoManage.apiVersion ? { manage: manageApi } : {}),
+    // apiVersion 32 (contract.kinoQueue): present on every apiVersion 32 kino, like vault (typeof kino.player === "object").
+    ...(featureApiVersion(manifest) >= QQ.apiVersion ? { player: playerApi } : {}),
     // apiVersion 15 (contract.kinoNotifications): present on every apiVersion 15 kino (typeof kino.notifications === "object").
     ...(featureApiVersion(manifest) >= contract.kinoNotifications.apiVersion ? { notifications: Object.freeze({ post: notificationsApi.post, clear: notificationsApi.clear }) } : {}),
     // apiVersion 16 (contract.kinoCoins): present on every apiVersion 16 kino (typeof kino.coins === "object").
     ...(featureApiVersion(manifest) >= contract.kinoCoins.apiVersion ? { coins: Object.freeze({ balance: coinsApi.balance, give: coinsApi.give }) } : {}),
     // apiVersion 21 (contract.files): present on every apiVersion 21 kino that declares the capability (typeof kino.files === "object").
     ...(featureApiVersion(manifest) >= contract.files.apiVersion && filesApi ? { files: filesApi } : {}),
+    // apiVersion 22 (contract.kinoProgress): present on every apiVersion 22 kino that declares the capability (typeof kino.progress === "object").
+    ...(featureApiVersion(manifest) >= contract.kinoProgress.apiVersion && progressApi ? { progress: progressApi } : {}),
     // apiVersion 14 (contract.kinoShared, Task 8q-2): one simulated device's store ([shared], createSharedDevices().phone or
     // .tv; a fresh one when none is given). Present on every apiVersion 14 kino, like the app's (typeof kino.shared === "object").
     ...(featureApiVersion(manifest) >= contract.kinoShared.apiVersion ? { shared: kitSharedApi(manifest, shared ?? createSharedStore({ now }), { now }) } : {}),
@@ -2378,6 +2886,42 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
           if (!protocol) throw protocolError("provider_missing", "no provider given to the kit: run with --provider <folder>");
           return protocol.call(alias, call, JSON.parse(text));
         },
+        // apiVersion 31 (contract.protocol.callAll): every provider an author entry covers (the --provider folders of that owner).
+        ...(featureApiVersion(manifest) >= contract.protocol.callAll.apiVersion ? {
+          async callAll(alias, call, arg, opts) {
+            await null;
+            if (typeof alias !== "string" || typeof call !== "string") throw protocolError("bad_input", "kino.plugins.callAll takes (alias, call, arg, opts) with alias and call strings");
+            if (opts !== undefined && opts !== null && (typeof opts !== "object" || Array.isArray(opts))) throw protocolError("bad_input", "kino.plugins.callAll: opts must be an object");
+            const only = opts?.only ?? null;
+            if (only !== null && (!Array.isArray(only) || only.some((r) => typeof r !== "string"))) throw protocolError("bad_input", "kino.plugins.callAll: opts.only must be a list of owner/name");
+            let text;
+            try { text = JSON.stringify(arg === undefined ? null : arg); } catch { throw protocolError("bad_input", "kino.plugins.callAll: the argument cannot be turned into JSON"); }
+            if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > contract.protocol.call.maxPayloadBytes) throw protocolError("bad_input", "kino.plugins.callAll: the argument is too large");
+            if (!protocol) return [];
+            return protocol.callAll(alias, call, JSON.parse(text), only);
+          },
+          async providers(alias) {
+            await null;
+            if (typeof alias !== "string") throw protocolError("bad_input", "kino.plugins.providers takes (alias) with alias a string");
+            return protocol ? protocol.providers(alias) : [];
+          },
+        } : {}),
+        // apiVersion 30 (contract.protocol.setup): ask Kino to set up another plugin / where that stands (Kino answers
+        // contract.protocol.setup.statusFields: { ready, running, progress?, label? }). The kit installs no other plugin, so after
+        // the app's order (the repo is checked first: bad_request) every target is not_installed.
+        ...(featureApiVersion(manifest) >= contract.protocol.setup.apiVersion ? {
+          async setup(repo, inputs) {
+            await null;
+            if (typeof repo !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw protocolError("bad_request", "kino.plugins.setup takes the target's repository (owner/name)");
+            if (inputs !== undefined && (inputs === null || typeof inputs !== "object" || Array.isArray(inputs))) throw protocolError("bad_request", "kino.plugins.setup: inputs is an object");
+            throw protocolError("not_installed", `kino.plugins.setup: ${repo} is not installed (the Node kit installs no other plugin)`);
+          },
+          async setupStatus(repo) {
+            await null;
+            if (typeof repo !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw protocolError("bad_request", "kino.plugins.setupStatus takes the target's repository (owner/name)");
+            throw protocolError("not_installed", `kino.plugins.setupStatus: ${repo} is not installed (the Node kit installs no other plugin)`);
+          },
+        } : {}),
       }),
     } : {}),
     // apiVersion 17: whether Kino's own row of a job is on ([jobsOn], the kit's stand-in for it), in a screen's call only.
@@ -2432,6 +2976,8 @@ export function createKino(manifest, { appVersion = "sdk", filesDir = null, lang
   return {
     kino,
     servers: servers.map((s) => s.toString()),
+    // apiVersion 32: the fake music queue a plugin's test drives (seed, press, next, askUpNext...; see contract.kinoQueue).
+    queue: queueDriver,
     resetBudget: () => { requests = 0; },
     saveTape: () => { if (record && tape) saveJson(record, tape); },
     /**
@@ -2464,7 +3010,7 @@ export function signingLane(kino) {
   const refused = (api) => () => { throw why(api); };
   const methods = (names, api) => Object.freeze(Object.fromEntries(names.map((n) => [n, refused(api)])));
   // The app's lane host is no catalog or QR host: sign() has no kino.catalog and no kino.qr at all.
-  const { catalog: _noCatalog, qr: _noQr, visualBrowser: _noVisualBrowser, ...laneKino } = kino;
+  const { catalog: _noCatalog, qr: _noQr, visualBrowser: _noVisualBrowser, progress: _noProgress, ...laneKino } = kino;
   return Object.freeze({
     ...laneKino,
     fetch: async () => { throw kinoError("host_not_allowed", "sign can't use the network"); },
@@ -2474,6 +3020,7 @@ export function signingLane(kino) {
     sleep: async () => { throw why("kino.sleep"); },
     meta: async () => { throw why("kino.meta"); },
     tmdb: async () => { throw why("kino.tmdb"); },
+    image: Object.freeze({ thumbnail: async () => { throw why("kino.image"); } }),
     nuvio: Object.freeze({ available: async () => { throw why("kino.nuvio"); }, use: async () => { throw why("kino.nuvio"); }, scrapers: async () => { throw why("kino.nuvio"); }, streams: async () => { throw why("kino.nuvio"); } }),
     ...(kino.library ? { library: Object.freeze({ watched: async () => { throw why("kino.library"); }, saved: async () => { throw why("kino.library"); }, ...(kino.library.stats ? { stats: async () => { throw why("kino.library"); } } : {}) }) } : {}),
     ...(kino.room ? { room: Object.freeze(Object.fromEntries(contract.kinoRoom.functions.map((n) => [n, async () => { throw why("kino.room"); }]))) } : {}),
@@ -2484,7 +3031,7 @@ export function signingLane(kino) {
     ...(kino.coins ? { coins: Object.freeze({ balance: async () => { throw why("kino.coins"); }, give: async () => { throw why("kino.coins"); } }) } : {}),
     ...(kino.shared ? { shared: Object.freeze({ get: refused("kino.shared"), set: refused("kino.shared") }) } : {}),
     ...(kino.jobOn ? { jobOn: refused("kino.jobOn") } : {}),
-    ...(kino.plugins ? { plugins: Object.freeze({ call: async () => { throw why("kino.plugins"); } }) } : {}),
+    ...(kino.plugins ? { plugins: Object.freeze({ call: async () => { throw why("kino.plugins"); }, ...(kino.plugins.setup ? { setup: async () => { throw why("kino.plugins"); }, setupStatus: async () => { throw why("kino.plugins"); } } : {}) }) } : {}),
     ...(kino.browser ? { browser: Object.freeze({ captureAll: true, capture: async () => { throw why("kino.browser"); }, ...(kino.browser.page ? { page: async () => { throw why("kino.browser"); } } : {}) }) } : {}),
   });
 }
@@ -2569,8 +3116,26 @@ const cmpNum = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const wholeNumber = (v) => typeof v === "number" && Number.isInteger(v);
 
-export function newCatalogState(maxDbBytes = CAT.maxDbBytes) {
-  return { rows: new Map(), bytes: 0, maxDbBytes };
+/**
+ * One plugin's catalog. [large] is the manifest's "catalogLarge": true: contract.catalog.large's maxItems and maxDbBytes, and an
+ * upsert batch is refused with limit while [freeBytes] (a number, or a function answering one; default: the free space of the
+ * kit's working folder, like the app's StatFs of the catalog's folder) is under contract.catalog.large.minFreeBytes.
+ */
+export function newCatalogState(maxDbBytes = undefined, { large = false, freeBytes = undefined } = {}) {
+  return {
+    rows: new Map(), bytes: 0,
+    maxDbBytes: maxDbBytes ?? (large ? CAT.large.maxDbBytes : CAT.maxDbBytes),
+    maxItems: large ? CAT.large.maxItems : CAT.maxItems,
+    large, freeBytes,
+  };
+}
+
+/** The free bytes the large catalog's guard reads: the state's own (a test's), else the kit folder's filesystem. */
+function catalogFreeBytes(state) {
+  const f = state.freeBytes;
+  if (typeof f === "function") return f();
+  if (typeof f === "number") return f;
+  try { const s = nodeFs.statfsSync(process.cwd()); return Number(s.bavail) * Number(s.bsize); } catch { return Infinity; }
 }
 
 // An estimate of what a row costs in the app's SQLite file: the row (id, title, norm, sort, data) plus its two indexes.
@@ -2625,6 +3190,8 @@ function catalogOp(state, op, args) {
       if (!Array.isArray(args.items)) refuse("invalid_request", "kino.catalog.upsert takes an array of items");
       if (args.items.length > CAT.maxUpsertBatch) refuse("too_large", `kino.catalog.upsert: at most ${CAT.maxUpsertBatch} items per call (maxUpsertBatch)`);
       const items = args.items.map((raw, i) => catalogItem(i, raw));
+      // "catalogLarge": once per batch, before anything is written (the app's one StatFs per upsert).
+      if (state.large && items.length > 0 && catalogFreeBytes(state) < CAT.large.minFreeBytes) refuse("limit", CAT.large.lowSpaceMessage);
       // All or nothing, like the app's transaction: the totals are computed before anything is written.
       const after = new Map();
       for (const it of items) after.set(it.id, it);
@@ -2634,7 +3201,8 @@ function catalogOp(state, op, args) {
         if (old) bytes -= catalogRowBytes(old); else count++;
         bytes += catalogRowBytes(it);
       }
-      if (count > CAT.maxItems) refuse("limit", `kino.catalog.upsert: the catalog is full (maxItems ${CAT.maxItems})`);
+      const maxItems = state.maxItems ?? CAT.maxItems;
+      if (count > maxItems) refuse("limit", `kino.catalog.upsert: the catalog is full (maxItems ${maxItems})`);
       if (bytes > state.maxDbBytes) refuse("limit", `kino.catalog.upsert: the catalog file is full (maxDbBytes ${state.maxDbBytes % 1048576 === 0 ? `${state.maxDbBytes / 1048576} MiB` : `${state.maxDbBytes} bytes`})`);
       for (const [id, it] of after) state.rows.set(id, it);
       state.bytes = bytes;
@@ -2691,6 +3259,8 @@ function catalogOp(state, op, args) {
     case "clear":
       state.rows.clear();
       state.bytes = 0;
+      state.generation = (state.generation ?? 0) + 1;
+      state.cancelImports?.();
       return {};
     case "count":
       return { count: state.rows.size };
@@ -2715,8 +3285,116 @@ export function catalogAnswer(state, op, argsJson) {
   }
 }
 
+/**
+ * `kino.catalog.importFile`, as the app's CatalogImports: download, sha256, AES-256-GCM (tag = last 16 bytes), gunzip, parse the
+ * v1 file and write it all-or-nothing, in the background of the Node process. [host]: { download(url) -> Buffer, openKey(key,
+ * encoding) -> { plain, encoding }, now }. Errors and messages never carry the key or the file's contents.
+ */
+function catalogImports(state, host) {
+  const IMP = { file: CAT.importMaxFileBytes, encrypted: CAT.importMaxEncryptedBytes, inflated: CAT.importMaxInflatedBytes, summary: CAT.importMaxSummaryBytes, keep: CAT.importStatusKeepMs };
+  const jobs = new Map();
+  const now = host.now ?? Date.now;
+  const fail = (code, message) => { throw new CatalogRefusal(code, message); };
+  const purge = () => { for (const [id, j] of jobs) if (j.ended && j.finishedAt != null && now() - j.finishedAt >= IMP.keep) jobs.delete(id); };
+  const running = () => [...jobs.values()].some((j) => j.status.state === "running" || !j.ended);
+  state.cancelImports = () => {
+    for (const j of jobs.values()) if (j.status.state === "running") { j.cancelled = true; j.status = { state: "failed", error: { code: "cancelled", message: "the import was cancelled" } }; j.finishedAt = now(); }
+  };
+  async function run(j, o) {
+    const phase = (name, extra = {}) => { if (j.cancelled) fail("cancelled", "the import was cancelled"); j.status = { state: "running", phase: name, ...extra }; };
+    try {
+      const gen = state.generation ?? 0;
+      phase("download");
+      let bytes;
+      try { bytes = await host.download(o.url); } catch (e) {
+        if (e instanceof CatalogRefusal) throw e;
+        fail(e && e.code === "too_large" ? "too_large" : "network", String((e && e.message) || "network error").slice(0, 200));
+      }
+      if (bytes.length > IMP.file) fail("too_large", "the file is over 32 MiB");
+      if (o.decrypt && bytes.length > IMP.encrypted) fail("too_large", "an encrypted file is over 16 MiB");
+      phase("download", { bytes: bytes.length });
+      phase("verify");
+      if (createHash("sha256").update(bytes).digest("hex") !== o.sha256.toLowerCase()) fail("bad_hash", "the file's sha256 does not match");
+      if (o.decrypt) {
+        phase("decrypt");
+        const d = o.decrypt;
+        if (d.alg !== "aes-256-gcm") fail("bad_format", "unsupported cipher");
+        const { plain, encoding } = host.openKey(d.key, d.keyEncoding);
+        const key = decodeCipherKey(plain, encoding);
+        if (!key || key.length !== 32) fail("bad_format", "the key must be 32 bytes");
+        const iv = Buffer.from(d.iv, d.ivEncoding ?? "hex");
+        if (iv.length === 0) fail("bad_format", "the iv is invalid");
+        if (bytes.length < 16) fail("decrypt_failed", "the file is missing its tag");
+        try {
+          const c = createDecipheriv("aes-256-gcm", key, iv);
+          c.setAuthTag(bytes.subarray(bytes.length - 16));
+          bytes = Buffer.concat([c.update(bytes.subarray(0, bytes.length - 16)), c.final()]);
+        } catch { fail("decrypt_failed", "could not decrypt: wrong key, iv or data"); }
+      }
+      if (o.gzip) {
+        phase("inflate");
+        try { bytes = gunzipSync(bytes, { maxOutputLength: IMP.inflated }); } catch (e) {
+          fail(e && e.code === "ERR_BUFFER_TOO_LARGE" ? "too_large" : "bad_format", e && e.code === "ERR_BUFFER_TOO_LARGE" ? "the inflated file is over 64 MiB" : "the file is not valid gzip");
+        }
+      }
+      phase("write");
+      let doc;
+      try { doc = JSON.parse(bytes.toString("utf8")); } catch { fail("bad_format", "the file is not valid JSON"); }
+      if (!isPlainObject(doc) || doc.v !== 1) fail("bad_format", "v must be 1");
+      // As the app: a key that is present must have the right shape (null is not an array), only an absent one defaults.
+      const remove = "remove" in doc ? doc.remove : [];
+      if (!Array.isArray(remove) || remove.some((id) => typeof id !== "string")) fail("bad_format", "remove must be an array of strings");
+      const upsert = "upsert" in doc ? doc.upsert : [];
+      if (!Array.isArray(upsert)) fail("bad_format", "upsert is not an array");
+      const summaryText = JSON.stringify(doc.summary ?? null);
+      if (Buffer.byteLength(summaryText) > IMP.summary) fail("too_large", "summary is over 256 KiB");
+      const items = upsert.map((raw, i) => {
+        if (!isPlainObject(raw)) fail("bad_format", `item ${i}: must be an object`);
+        if (raw.data !== undefined && raw.data !== null && !isPlainObject(raw.data)) fail("bad_format", `item ${i}: data must be an object`);
+        try { return { id: raw.id, title: raw.title, sort: raw.sort, data: raw.data == null ? null : JSON.stringify(raw.data) }; } catch { return fail("bad_format", `item ${i}: data is not valid`); }
+      });
+      items.forEach((it, i) => { try { catalogItem(i, it); } catch (e) { if (e instanceof CatalogRefusal) fail("bad_format", e.message.replace(/^kino\.catalog\.upsert: /, "")); throw e; } });
+      if (state.cancelImports && j.cancelled) fail("cancelled", "the import was cancelled");
+      if ((state.generation ?? 0) !== gen) fail("cancelled", "the catalog was cleared during the import");
+      const before = { rows: new Map(state.rows), bytes: state.bytes };
+      try {
+        const removed = catalogOp(state, "remove", { ids: [...new Set(remove)] }).count;
+        for (let i = 0; i < items.length; i += CAT.maxUpsertBatch) catalogOp(state, "upsert", { items: items.slice(i, i + CAT.maxUpsertBatch) });
+        j.status = { state: "done", result: { upserted: items.length, removed, summary: JSON.parse(summaryText) } };
+      } catch (e) {
+        state.rows = before.rows; state.bytes = before.bytes;
+        if (e instanceof CatalogRefusal) throw new CatalogRefusal(e.code, e.message.replace(/^kino\.catalog\.upsert: /, ""));
+        throw e;
+      }
+    } catch (e) {
+      if (!(e instanceof CatalogRefusal)) e = new CatalogRefusal("bad_format", "the file could not be imported");
+      if (j.status.state === "running") j.status = { state: "failed", error: { code: e.code, message: e.message } };
+    } finally {
+      j.ended = true;
+      j.finishedAt = j.finishedAt ?? now();
+    }
+  }
+  return {
+    start(o) {
+      purge();
+      if (running()) return { error: { code: "busy", message: "another import of this plugin is running" } };
+      const id = randomUUID();
+      const j = { status: { state: "running", phase: "download" }, ended: false, cancelled: false, finishedAt: null };
+      jobs.set(id, j);
+      run(j, o);
+      return { job: id };
+    },
+    status(id) {
+      purge();
+      const j = jobs.get(id);
+      return j ? structuredClone(j.status) : null;
+    },
+  };
+}
+
 /** The app's prelude.js wrapper (kino.catalog), over [state]: the same request building, checks and typed errors. */
-function catalogKino(state) {
+function catalogKino(state, host = null) {
+  const imports = host ? catalogImports(state, host) : null;
   const call = async (op, args) => {
     await null;
     let text;
@@ -2761,6 +3439,34 @@ function catalogKino(state) {
     },
     async get(ids) { const r = await call("get", { ids: await idsIn("get", ids) }); return itemsOut(r.items); },
     async remove(ids) { const r = await call("remove", { ids: await idsIn("remove", ids) }); return { count: r.count }; },
+    ...(imports ? {
+      async importFile(o) {
+        await null;
+        const bad = (m) => kinoError("invalid_request", "kino.catalog.importFile: " + m);
+        if (o === null || typeof o !== "object" || Array.isArray(o)) throw kinoError("invalid_request", "kino.catalog.importFile takes { url, sha256, decrypt?, gzip? }");
+        if (typeof o.url !== "string" || !/^https:\/\//i.test(o.url)) throw bad("url must be an https address");
+        if (typeof o.sha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(o.sha256)) throw bad("sha256 must be 64 hex characters");
+        if (o.gzip !== undefined && o.gzip !== null && typeof o.gzip !== "boolean") throw bad("gzip must be a boolean");
+        let decrypt = null;
+        const d = o.decrypt;
+        if (d !== undefined && d !== null) {
+          if (typeof d !== "object" || Array.isArray(d)) throw bad("decrypt must be an object");
+          for (const k of ["alg", "key", "iv"]) if (typeof d[k] !== "string") throw bad(`decrypt.${k} must be a string`);
+          for (const k of ["keyEncoding", "ivEncoding"]) if (d[k] !== undefined && d[k] !== null && d[k] !== "hex" && d[k] !== "base64") throw bad(`decrypt.${k} must be "hex" or "base64"`);
+          decrypt = { alg: d.alg, key: d.key, keyEncoding: d.keyEncoding ?? undefined, iv: d.iv, ivEncoding: d.ivEncoding ?? undefined };
+        }
+        const r = imports.start({ url: o.url, sha256: o.sha256, decrypt, gzip: o.gzip === true });
+        if (r.error) throw kinoError(r.error.code, r.error.message);
+        return { job: r.job };
+      },
+      async importStatus(job) {
+        await null;
+        if (typeof job !== "string") throw kinoError("invalid_request", "kino.catalog.importStatus takes a job id");
+        const st = imports.status(job);
+        if (!st) throw kinoError("not_found", "unknown or expired import job");
+        return st;
+      },
+    } : {}),
     async clear() { await call("clear", {}); },
     async count() { return (await call("count", {})).count; },
   });
@@ -3121,7 +3827,7 @@ function kitRoomApi(manifest, kitRoom, { revoked, callFunction, syncCall, now })
 // replies or errors, so a plugin's parsing, validation and fallbacks run offline with the app's refusals and limits.
 
 const AL = contract.kinoAi.limits;
-const AI_BAD = `kino.ai.ask takes { prompt: a non-empty string, system?: a string, json?: true or false, maxChars?: a whole number from 1 to ${AL.maxChars} }`;
+const AI_BAD = `kino.ai.ask takes { prompt: a non-empty string, or messages: 1 to ${AL.maxMessages} of { role, content, toolCallId?, toolCalls? }; system?: a string, json?: true or false, maxChars?: a whole number from 1 to ${AL.maxChars}, tools?: up to ${AL.maxTools} of { name, description?, parameters: an object }, toolChoice?: "auto", "none", "required" or { name } }`;
 /** What the kit's fake answers when nobody set one (KINO_AI_REPLY, KINO_AI_ERROR or createKino's `ai`). */
 export const KIT_AI_MODEL = "kit/fake";
 export const KIT_AI_REPLY = "(kit) Kino's text AI is not in the kit: set KINO_AI_REPLY or pass ai to createKino";
@@ -3135,15 +3841,53 @@ export const aiBytes = (s) => Buffer.byteLength(String(s), "utf8");
  */
 export function aiRequestVerdict(options) {
   const fail = (error, message) => ({ ok: false, error, message });
-  if (!plainObject(options)) return fail("refused", AI_BAD);
-  const { prompt, system, json, maxChars } = options;
-  if (typeof prompt !== "string" || prompt.length === 0) return fail("refused", AI_BAD);
-  if (system !== undefined && system !== null && typeof system !== "string") return fail("refused", AI_BAD);
-  if (json !== undefined && json !== null && typeof json !== "boolean") return fail("refused", AI_BAD);
-  if (maxChars !== undefined && maxChars !== null && !(Number.isInteger(maxChars) && maxChars >= 1 && maxChars <= AL.maxChars)) return fail("refused", AI_BAD);
-  if (aiBytes(prompt) > AL.maxPromptBytes) return fail("too_large", `kino.ai.ask: the prompt is over ${AL.maxPromptBytes} bytes`);
+  const bad = () => fail("refused", AI_BAD);
+  if (!plainObject(options)) return bad();
+  const { prompt, system, json, maxChars, messages, tools, toolChoice } = options;
+  const nil = (v) => v === undefined || v === null;
+  // Exactly one of prompt and messages.
+  if (nil(prompt) === nil(messages)) return bad();
+  if (!nil(prompt) && (typeof prompt !== "string" || prompt.length === 0)) return bad();
+  if (system !== undefined && system !== null && typeof system !== "string") return bad();
+  if (json !== undefined && json !== null && typeof json !== "boolean") return bad();
+  if (maxChars !== undefined && maxChars !== null && !(Number.isInteger(maxChars) && maxChars >= 1 && maxChars <= AL.maxChars)) return bad();
+  let msgs = null;
+  if (!nil(messages)) {
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > AL.maxMessages) return bad();
+    msgs = [];
+    for (const m of messages) {
+      if (!plainObject(m) || !contract.kinoAi.messageRoles.includes(m.role)) return bad();
+      const calls = m.toolCalls;
+      if (!nil(calls)) {
+        if (m.role !== "assistant" || !Array.isArray(calls) || calls.length > AL.maxTools) return bad();
+        for (const c of calls) if (!plainObject(c) || typeof c.id !== "string" || typeof c.name !== "string" || typeof c.arguments !== "string") return bad();
+      }
+      const hasCalls = Array.isArray(calls) && calls.length > 0;
+      if (!(typeof m.content === "string" || (hasCalls && nil(m.content)))) return bad();
+      if (m.role === "tool" ? typeof m.toolCallId !== "string" || m.toolCallId.length === 0 : !nil(m.toolCallId)) return bad();
+      msgs.push({ role: m.role, content: m.content ?? "", ...(m.role === "tool" ? { toolCallId: m.toolCallId } : {}), ...(hasCalls ? { toolCalls: calls } : {}) });
+    }
+  }
+  let toolList = [];
+  if (!nil(tools)) {
+    if (!Array.isArray(tools) || tools.length > AL.maxTools) return bad();
+    const nameRe = new RegExp(contract.kinoAi.toolNamePattern);
+    for (const t of tools) {
+      if (!plainObject(t) || typeof t.name !== "string" || !nameRe.test(t.name) || !plainObject(t.parameters)) return bad();
+      if (!nil(t.description) && typeof t.description !== "string") return bad();
+      if (aiBytes(JSON.stringify(t.parameters)) > AL.maxToolParametersBytes) return bad();
+      toolList.push({ name: t.name, description: t.description ?? null, parameters: t.parameters });
+    }
+  }
+  let choice = null;
+  if (!nil(toolChoice)) {
+    if (typeof toolChoice === "string" ? !contract.kinoAi.toolChoices.includes(toolChoice) : !(plainObject(toolChoice) && typeof toolChoice.name === "string" && new RegExp(contract.kinoAi.toolNamePattern).test(toolChoice.name))) return bad();
+    choice = toolChoice;
+  }
+  if (typeof prompt === "string" && aiBytes(prompt) > AL.maxPromptBytes) return fail("too_large", `kino.ai.ask: the prompt is over ${AL.maxPromptBytes} bytes`);
   if (typeof system === "string" && aiBytes(system) > AL.maxSystemBytes) return fail("too_large", `kino.ai.ask: the system text is over ${AL.maxSystemBytes} bytes`);
-  return { ok: true, request: { prompt, system: typeof system === "string" && system.length ? system : null, json: json === true, maxChars: maxChars ?? AL.defaultMaxChars } };
+  if (JSON.stringify(options).length > AL.maxRequestChars) return fail("too_large", "kino.ai.ask: the request is too large");
+  return { ok: true, request: { prompt: nil(prompt) ? null : prompt, messages: msgs, tools: toolList, toolChoice: choice, system: typeof system === "string" && system.length ? system : null, json: json === true, maxChars: maxChars ?? AL.defaultMaxChars } };
 }
 
 /** [text] cut to at most [maxChars] UTF-16 units, never inside a surrogate pair (PluginAi.cut). */
@@ -3252,7 +3996,7 @@ export function kitAiApi(manifest, { model = undefined, revoked = false, origin 
     window.push(t);
     return true;
   };
-  let day = -1, used = 0, inFlight = false;
+  let day = -1, used = 0, inFlight = 0;
   const fail = (error, message) => Object.freeze({ ok: false, error, message });
   const fake = typeof model === "function" ? model : async ({ json }) => {
     if (env.KINO_AI_ERROR) return { error: env.KINO_AI_ERROR };
@@ -3268,8 +4012,8 @@ export function kitAiApi(manifest, { model = undefined, revoked = false, origin 
     }
     const v = aiRequestVerdict(options);
     if (!v.ok) return fail(v.error, v.message);
-    if (inFlight) return fail("rate_limited", "kino.ai.ask: one ask at a time");
-    inFlight = true;
+    if (inFlight >= AL.maxInFlight) return fail("rate_limited", `kino.ai.ask: at most ${AL.maxInFlight} asks at a time`);
+    inFlight++;
     let deviceSlot = false;
     try {
       if (device.inFlight >= AL.deviceMaxInFlight) return fail("rate_limited", "kino.ai.ask: Kino's text AI is busy with other plugins, try again shortly");
@@ -3291,7 +4035,7 @@ export function kitAiApi(manifest, { model = undefined, revoked = false, origin 
       const late = new Promise((resolveLate) => { timer = setTimeout(() => resolveLate({ late: true }), timeoutMs); });
       let answer;
       try {
-        answer = await Promise.race([Promise.resolve().then(() => fake({ system, prompt: r.prompt, json: r.json, maxChars: r.maxChars })), late]);
+        answer = await Promise.race([Promise.resolve().then(() => fake({ system, prompt: r.prompt, json: r.json, maxChars: r.maxChars, ...(r.messages ? { messages: r.messages } : {}), ...(r.tools.length ? { tools: r.tools } : {}), ...(r.toolChoice ? { toolChoice: r.toolChoice } : {}) })), late]);
       } catch {
         answer = null;
       } finally {
@@ -3300,16 +4044,20 @@ export function kitAiApi(manifest, { model = undefined, revoked = false, origin 
       if (answer && answer.late === true) return fail("timeout", `kino.ai.ask: no answer within ${timeoutMs / 1000} s`);
       if (answer && typeof answer === "object" && typeof answer.error === "string") {
         const code = contract.kinoAi.errorCodes.includes(answer.error) ? answer.error : "refused";
-        return fail(code, typeof answer.message === "string" ? answer.message : `kino.ai.ask: ${code} (the kit's fake)`);
+        const err = fail(code, typeof answer.message === "string" ? answer.message : `kino.ai.ask: ${code} (the kit's fake)`);
+        return code === "rate_limited" && Number.isInteger(answer.retryAfterMs) ? Object.freeze({ ...err, retryAfterMs: answer.retryAfterMs }) : err;
       }
-      const text = typeof answer === "string" ? answer : answer && typeof answer.text === "string" ? answer.text : null;
+      const text = typeof answer === "string" ? answer : answer && typeof answer.text === "string" ? answer.text : answer && Array.isArray(answer.toolCalls) ? "" : null;
       if (text === null) return fail("unavailable", "kino.ai.ask: Kino's text AI could not answer now");
       const name = answer && typeof answer === "object" && typeof answer.model === "string" ? answer.model : KIT_AI_MODEL;
-      return Object.freeze({ ok: true, text: aiCut(text, r.maxChars), model: name });
+      const calls = answer && typeof answer === "object" && Array.isArray(answer.toolCalls) && answer.toolCalls.length
+        ? answer.toolCalls.map((c) => Object.freeze({ id: String(c.id), name: String(c.name), arguments: typeof c.arguments === "string" ? c.arguments : JSON.stringify(c.arguments ?? {}) }))
+        : null;
+      return Object.freeze({ ok: true, text: aiCut(text, r.maxChars), model: name, ...(calls ? { toolCalls: Object.freeze(calls) } : {}) });
     } finally {
       if (deviceSlot) device.inFlight--;
-      inFlight = false;
+      inFlight--;
     }
   }
-  return Object.freeze({ ask });
+  return Object.freeze({ ask, tools: true });
 }

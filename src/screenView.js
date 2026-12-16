@@ -3,6 +3,7 @@ import { twin } from "./i18n.js";
 import { LOGO_DATA } from "./logo.js";
 import { langLabel } from "./names.js";
 import { tvBody } from "./tvView.js";
+import { phoneCaps, phoneHero, phoneShell } from "./phoneView.js";
 
 export const TAB_IDS = ["home", "movies", "series", "live"];
 const TAB_KEYS = { home: "tabHome", movies: "tabMovies", series: "tabSeries", live: "tabLive" };
@@ -126,8 +127,11 @@ const barButton = (key, icon, labelKey, onPressed) => ({ type: "IconButton", key
  */
 const active_ = (tab) => (TAB_IDS.includes(tab) ? tab : TAB_IDS[0]);
 const REFRESH_MS = 30 * 60 * 1000; // en una sesión larga, el Home del feed se vuelve a bajar cada 30 min
-export function browseView({ tab, data, recent, country, loading, failed, refresh = false, device = "phone", caps = [] }) {
+export function browseView({ tab, data, recent, country, loading, failed, refresh = false, device = "phone", caps = [], insets }) {
   const tv = device === "tv";
+  // A phone where Kino draws full screen (caps "immersive"): MegaVideo's frame, the hero edge to edge (src/phoneView.js).
+  const pc = phoneCaps(caps, insets);
+  const fullPhone = !tv && pc.immersive;
   // A TV with Kino's focusDetails: the focused title's backdrop, name and line, and rows of titleCards (src/tvView.js).
   const focusTv = tv && Array.isArray(caps) && caps.includes("focusDetails") && active_(tab) !== "live";
   const active = TAB_IDS.includes(tab) ? tab : TAB_IDS[0];
@@ -162,7 +166,7 @@ export function browseView({ tab, data, recent, country, loading, failed, refres
   } else if (chips) body.push(chips);
   if (catSheet) body.push(catSheet);
   if (data) {
-    if (data.slides.length > 0) body.push(hero(data.slides));
+    if (data.slides.length > 0 && !fullPhone) body.push(hero(data.slides));
     if (active === "home" && recent.length > 0) body.push(rail({ items: recent }, "recent", twin("recent", "title")));
     for (const r of data.rails) body.push(rail(r, "rail-" + r.id));
     if (active === "home" && country.length > 0) {
@@ -187,6 +191,11 @@ export function browseView({ tab, data, recent, country, loading, failed, refres
     if (data.partial) tail.push({ type: "MaterialBanner", key: "partialRows", role: "warning", ...twin("partial"), action: { ...twin("retry", "label"), onTap: "retry" } });
     stack = tvBody({ data, recent: active === "home" ? recent : [], tail });
     if (stack) top = body.filter((n) => n.key === "chipsCat" || n.key === "langChips" || n.key === "catSheet").map((n) => (n.key === "catSheet" ? n : { ...n, padding: { x: 48, y: 4 } }));
+  }
+  const timer = loading ? { every: { ms: POLL_MS, event: "tick" } } : refresh ? { every: { ms: REFRESH_MS, event: "hrefresh" } } : {};
+  if (fullPhone) {
+    const heroNode = data && data.slides.length > 0 ? phoneHero(data.slides, data.rails || [], pc.insets) : null;
+    return phoneShell({ active, hero: heroNode, rows: [tabBar(active), ...body], insets: pc.insets, search: "openSearch", root: timer });
   }
   return {
     type: "Scaffold",
