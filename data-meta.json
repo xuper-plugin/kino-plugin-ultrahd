@@ -1,0 +1,56 @@
+{
+ "$comment": "Written by the Home pre-armado job of this repo. This branch is force-pushed on every run with the complete current set; it has no history. Each <path>.v2.enc.json is the compressed copy (feed v2: gzip before sealing) of <path>.enc.json.",
+ "v": 1,
+ "at": 1797672554343,
+ "maxAgeMs": 259200000,
+ "files": {
+  "home/1ykpmip.enc.json": {
+   "builtAt": 1797672551206,
+   "bytes": 193577
+  },
+  "home/1ykpmip.es-419.enc.json": {
+   "builtAt": 1797672553227,
+   "bytes": 195329
+  },
+  "home/1ykpmip.es-419.v2.enc.json": {
+   "builtAt": 1797672553227,
+   "bytes": 55013
+  },
+  "home/1ykpmip.v2.enc.json": {
+   "builtAt": 1797672551206,
+   "bytes": 54773
+  },
+  "home/caq0l9.enc.json": {
+   "builtAt": 1797672525936,
+   "bytes": 236033
+  },
+  "home/caq0l9.es-419.enc.json": {
+   "builtAt": 1797672528564,
+   "bytes": 238325
+  },
+  "home/caq0l9.es-419.v2.enc.json": {
+   "builtAt": 1797672528564,
+   "bytes": 59497
+  },
+  "home/caq0l9.v2.enc.json": {
+   "builtAt": 1797672525936,
+   "bytes": 59017
+  },
+  "live/1ykpmip.enc.json": {
+   "builtAt": 1797672554197,
+   "bytes": 66533
+  },
+  "live/1ykpmip.v2.enc.json": {
+   "builtAt": 1797672554197,
+   "bytes": 12185
+  },
+  "live/caq0l9.enc.json": {
+   "builtAt": 1797672538555,
+   "bytes": 60085
+  },
+  "live/caq0l9.v2.enc.json": {
+   "builtAt": 1797672538555,
+   "bytes": 14053
+  }
+ }
+}
