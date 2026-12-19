@@ -1,7 +1,7 @@
 {
   "id": "ultra-hd",
   "name": "Ultra Hd",
-  "version": "0.8.13",
+  "version": "0.9.0",
   "apiVersion": 35,
   "entry": "plugin.js",
   "description": "Películas, series y TV en vivo en Ultra HD.",
@@ -413,7 +413,7 @@
   ],
   "signature": {
     "authorKey": "6693946bd5c56196960959c4b9665fad5094374bcb85ddb282f8bf762c835263",
-    "value": "fd3353c31729ee9c7d0f7746183300e8006366d4cf2e8e39b023da0f7d0bc44014103fae653b183f7c70e35283e5e9e8ccbf2a362685335b556ce382f327e20d"
+    "value": "319acf1240acd6dd1c46fb59039e3d079c93e91384b134d81d5539973300213288947559d86b05c4c0bc7944a63c222b75e5d977b4448bde68e14b0d422dd707"
   },
   "screen": {
     "label": "Ultra Hd",

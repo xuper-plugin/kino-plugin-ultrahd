@@ -1846,7 +1846,7 @@ var say = (key, lang, vars) => {
 };
 
 // src/version.js
-var PLUGIN_VERSION = "0.8.13";
+var PLUGIN_VERSION = "0.9.0";
 
 // src/panels.js
 var PANELS_KEY = "panels:v1";
@@ -4986,6 +4986,199 @@ function withFicha(item) {
   return out;
 }
 
+// src/telegram.js
+var CONFIG_URL = "https://raw.githubusercontent.com/xuper-plugin/kino-assets/main/config.json";
+var TG_URL = "https://t.me/Kinoapptv";
+var IMG_TV = "https://raw.githubusercontent.com/xuper-plugin/kino-assets/main/telegram/welcome-tv.jpg";
+var IMG_PHONE = "https://raw.githubusercontent.com/xuper-plugin/kino-assets/main/telegram/welcome-phone.jpg";
+var KEY2 = "tgSeen";
+var CFG_KEY = "tgConfig";
+var CFG_TTL_MS = 5 * 60 * 1e3;
+var CFG_TIMEOUT_MS = 8e3;
+var CFG_RETRY_MS = 60 * 1e3;
+var host = (k) => k || globalThis.kino;
+var isHttps = (s) => typeof s === "string" && s.length <= 2048 && /^https:\/\/[^\s/]+\.[^\s/]+\/\S*$/.test(s);
+var isTgUrl = (s) => isHttps(s) && (s.startsWith("https://t.me/") || s.startsWith("https://telegram.me/"));
+function tgParse(t) {
+  if (!t || typeof t !== "object" || Array.isArray(t)) return null;
+  if (!isTgUrl(t.url) || !isHttps(t.imageTv) || !isHttps(t.imagePhone)) return null;
+  if (!Number.isInteger(t.welcomeVersion) || t.welcomeVersion < 1) return null;
+  const exclude = t.exclude === void 0 ? [] : t.exclude;
+  if (!Array.isArray(exclude) || !exclude.every((x) => typeof x === "string")) return null;
+  return {
+    enabled: t.enabled === true,
+    welcome: t.welcome === true,
+    button: t.button === true,
+    welcomeVersion: t.welcomeVersion,
+    url: t.url,
+    imageTv: t.imageTv,
+    imagePhone: t.imagePhone,
+    exclude
+  };
+}
+var readCache = (k) => {
+  try {
+    const o = JSON.parse(host(k).storage.get(CFG_KEY) || "null");
+    return o && typeof o === "object" && Number.isFinite(o.at) ? o : null;
+  } catch (_) {
+    return null;
+  }
+};
+async function tgLoad(k) {
+  const now = Date.now();
+  const kept = readCache(k);
+  if (kept && kept.cfg && now - kept.at >= 0 && now - kept.at < CFG_TTL_MS) return tgParse(kept.cfg);
+  if (kept && Number.isFinite(kept.failAt) && now - kept.failAt >= 0 && now - kept.failAt < CFG_RETRY_MS) return kept.cfg ? tgParse(kept.cfg) : null;
+  try {
+    const r = await host(k).fetch(CONFIG_URL, { timeoutMs: CFG_TIMEOUT_MS });
+    if (!r || !r.ok) throw new Error("config " + (r && r.status));
+    let o = null;
+    try {
+      o = JSON.parse(await r.text());
+    } catch (_) {
+      o = null;
+    }
+    const cfg2 = tgParse(o && o.telegram);
+    try {
+      host(k).storage.set(CFG_KEY, JSON.stringify({ at: now, cfg: cfg2 }));
+    } catch (_) {
+    }
+    return cfg2;
+  } catch (_) {
+    const cfg2 = kept && kept.cfg ? tgParse(kept.cfg) : null;
+    try {
+      host(k).storage.set(CFG_KEY, JSON.stringify({ at: kept && kept.cfg ? kept.at : 0, cfg: cfg2, failAt: now }));
+    } catch (_2) {
+    }
+    return cfg2;
+  }
+}
+function tgShouldWelcome(cfg2, k) {
+  if (!cfg2) return false;
+  try {
+    const o = JSON.parse(host(k).storage.get(KEY2) || "null");
+    const v = o && Number.isInteger(o.v) ? o.v : o ? 0 : -1;
+    return v < cfg2.welcomeVersion;
+  } catch (_) {
+    return false;
+  }
+}
+function tgMarkWelcomed(v, k) {
+  try {
+    host(k).storage.set(KEY2, JSON.stringify({ at: Date.now(), v }));
+  } catch (_) {
+  }
+}
+function tgPlainHome(ev) {
+  const r = ev && ev.route;
+  return !r || (r.name == null || r.name === "main") && !(r.args && typeof r.args === "object" && Object.keys(r.args).length);
+}
+async function tgOpen(answer, ev, { id, allowWelcome = true, kino: k } = {}) {
+  const base = answer && typeof answer === "object" ? answer : {};
+  let tg = null;
+  try {
+    const cfg2 = typeof id === "string" && id ? await tgLoad(k) : null;
+    if (cfg2 && cfg2.enabled && !cfg2.exclude.includes(id)) {
+      const welcome = !!allowWelcome && cfg2.welcome && tgShouldWelcome(cfg2, k);
+      const tv = !!ev && ev.device === "tv";
+      tg = { fab: cfg2.button, welcome, url: cfg2.url, img: tv ? cfg2.imageTv : cfg2.imagePhone };
+    }
+  } catch (_) {
+    tg = null;
+  }
+  return { ...base, state: { ...base.state || {}, tg } };
+}
+var tgOf = (ctx) => {
+  const t = ctx && ctx.state && ctx.state.tg;
+  return t && typeof t === "object" && isTgUrl(t.url) && isHttps(t.img) ? t : null;
+};
+var LINK_TITLE = { es: "Vas a salir al grupo de Telegram oficial de Kino", en: "You will go to Kino's official Telegram group" };
+var goUrl = (url, lang) => ({ go: { url: { href: url, title: lang === "en" ? LINK_TITLE.en : LINK_TITLE.es } } });
+var JOIN = { event: "tgJoin", arg: "join" };
+var CLOSE2 = { event: "tgJoin", arg: "close" };
+function tgWelcomeView(ctx) {
+  const tv = !!ctx && ctx.device === "tv";
+  const t = tgOf(ctx);
+  const image = {
+    type: "Image",
+    key: "tgWelcomeImage",
+    url: t ? t.img : tv ? IMG_TV : IMG_PHONE,
+    aspect: tv ? "16:9" : "3:4",
+    fit: "contain",
+    alt: "\xDAnete a Kino en Telegram",
+    altEn: "Join Kino on Telegram"
+  };
+  const picture = tv ? { ...image, maxWidth: 560 } : { type: "Card", key: "tgWelcomeCard", flush: true, maxWidth: 400, onTap: JOIN, children: [image] };
+  const close = {
+    type: tv ? "ElevatedButton" : "Button",
+    ...tv ? {} : { variant: "secondary" },
+    key: "tgClose",
+    icon: "arrow_forward",
+    labelText: "Continuar",
+    labelTextEn: "Continue",
+    onPressed: CLOSE2,
+    ...tv ? { autofocus: true } : {}
+  };
+  const corner = {
+    type: "IconButton",
+    key: "tgCloseX",
+    icon: "close",
+    labelText: "Cerrar",
+    labelTextEn: "Close",
+    onPressed: CLOSE2,
+    positioned: { top: 8, right: 8 }
+  };
+  const framed = { type: "Stack", key: "tgWelcomeFrame", children: [picture, corner] };
+  const buttons = tv ? [close] : [{ type: "ElevatedButton", key: "tgJoinButton", icon: "send", labelText: "Unirme", labelTextEn: "Join", onPressed: JOIN }, close];
+  return { type: "SingleChildScrollView", key: "tgWelcome", flex: 1, children: [{
+    type: "Column",
+    key: "tgWelcomeColumn",
+    padding: { compact: 16, expanded: 24 },
+    gap: 16,
+    crossAxisAlignment: "center",
+    children: [
+      framed,
+      { type: "Row", key: "tgWelcomeButtons", gap: 12, mainAxisAlignment: "center", children: buttons }
+    ]
+  }] };
+}
+function tgFab(ctx) {
+  const t = tgOf(ctx);
+  return { type: "FloatingActionButton", key: "tgFab", icon: "send", labelText: "Telegram", labelTextEn: "Telegram", onPressed: goUrl(t ? t.url : TG_URL, ctx && ctx.lang) };
+}
+function tgHandle(event, k) {
+  const name = event && (event.name != null ? event.name : event.event);
+  if (name !== "tgJoin") return null;
+  const t = tgOf(event);
+  if (!t) return null;
+  const closing = event.arg === "close";
+  if (!closing && !t.welcome) return goUrl(t.url, event.lang);
+  const kept = readCache(k);
+  const cfg2 = kept && tgParse(kept.cfg);
+  if (cfg2) tgMarkWelcomed(cfg2.welcomeVersion, k);
+  const state = { state: { tg: { ...t, welcome: false } } };
+  return closing ? state : { ...goUrl(t.url, event.lang), ...state };
+}
+function tgDecorate(tree, ctx) {
+  const t = tgOf(ctx);
+  if (!t || !t.fab && !t.welcome || !tree || typeof tree !== "object") return tree;
+  if (t.welcome) {
+    return {
+      type: "Scaffold",
+      ...tree.type === "Scaffold" && tree.appBar ? { appBar: tree.appBar } : {},
+      ...tree.every ? { every: tree.every } : {},
+      body: tgWelcomeView(ctx)
+    };
+  }
+  if (tree.type !== "Scaffold") {
+    if (Array.isArray(tree.children)) {
+      return tree.children.some((n) => n && n.type === "FloatingActionButton") ? tree : { ...tree, children: [...tree.children, tgFab(ctx)] };
+    }
+    return tgDecorate({ type: "Scaffold", body: tree }, ctx);
+  }
+  return tree.floatingActionButton ? tree : { ...tree, floatingActionButton: tgFab(ctx) };
+}
+
 // src/logo.js
 var LOGO_DATA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABV0lEQVR4nO3dQZKCMBgFYddzBK/o/dczaxGTAdFuyv7rbQRJvXwHSC7XXfN7u5wu+3b638/w7VFek//h28ClRq/x6gaj9Xd4Yw/TylO8qMpo+QiviGcEhJeTJKBdQHgtVZZAeCFhAgroKCC8ijYBBRRQQDQQXkIevoE8fAN5+Aby8A3k4RvIwzeQh28gD99AHr6BPHwDefgG8ix//9zPprXG335s5U0TUEABBRTQaVcOKKCAAgpIvHJAAQUU0LcCvTIBBRRQQAG9GegUKwcUUEABBSReOaCAAgpIBjT+fjwvVjkK6MDOAQUUUEBuoMI3kIdvIA/fQB6+gTx8A3n4BvLwDeThG8jDN5CHbyAP30AevoE8HW4ySqe/BBRQQAKgjJ7pBBTQUUAZrep0XPJEJ6CNQBlNjmzP6FGjayNGOl08MqKZA32J0Vigy48ms/NSKXx77xNZzB/7TgYOhL71YQAAAABJRU5ErkJggg==";
 
@@ -5632,12 +5825,12 @@ var dbgUrl = (u) => {
   try {
     const m = /^https?:\/\/([^\/?#]+)([^?#]*)(\?[^#]*)?/.exec(String(u));
     if (!m) return "?";
-    const host = m[1].replace(/^[^@]*@/, "");
-    if (host === "raw.githubusercontent.com") return host + m[2];
+    const host2 = m[1].replace(/^[^@]*@/, "");
+    if (host2 === "raw.githubusercontent.com") return host2 + m[2];
     const seg0 = m[2].split("/").filter(Boolean)[0] || "";
     const seg = /^(player_api\.php|get\.php|panel_api\.php|xmltv\.php|enigma2\.php|movie|series|live|timeshift)$/.test(seg0) ? seg0 : "*";
     const act = /[?&]action=([a-z_]+)/.exec(m[3] || "");
-    return host + "/" + seg + (act ? "?action=" + act[1] : "");
+    return host2 + "/" + seg + (act ? "?action=" + act[1] : "");
   } catch (_) {
     return "?";
   }
@@ -6158,9 +6351,9 @@ function mainView(ctx) {
       console.log("[dbg] view tab=" + tab + " lang=" + lang + " data=" + (data ? data.stale ? "SNAPSHOT" : "rails=" + (data.rails || []).length : "NULL(skeleton)") + " feedForLang=" + homeFeedData.has(lang) + " movieFeedTab=" + !!feedTabFor("movies", lang));
     }
   }
-  if (!data && !pickedNow && unitsFor(tab, lang).includes("hcheck") && !isDone("hcheck") && !(state.failed && state.failed.hcheck)) return verifyingView({ device: ctx.device });
+  if (!data && !pickedNow && unitsFor(tab, lang).includes("hcheck") && !isDone("hcheck") && !(state.failed && state.failed.hcheck)) return tgDecorate(verifyingView({ device: ctx.device }), ctx);
   const failed = unitsFor(tab, lang).some((u) => state.failed && state.failed[u]);
-  return browseView({
+  return tgDecorate(browseView({
     tab,
     data,
     recent: recentCards || [],
@@ -6172,7 +6365,7 @@ function mainView(ctx) {
     device: ctx.device,
     caps: ctx.caps,
     insets: ctx.insets
-  });
+  }), ctx);
 }
 async function screen(ctx) {
   const c = ctx && typeof ctx === "object" ? ctx : {};
@@ -6294,10 +6487,15 @@ function serverSheet(servers) {
   return { ...twin("setPick", "title"), body };
 }
 var events = {
-  open({ route, state }) {
+  async open(ev) {
+    const { route, state } = ev;
     if (route && route.name && route.name !== "main") return null;
     newHomeSeed();
-    return { state: { tab: tabOf2(state, route), lang: wantedLang(state), ...bump(state), failed: null } };
+    const answer = { state: { tab: tabOf2(state, route), lang: wantedLang(state), ...bump(state), failed: null } };
+    return tgOpen(answer, ev, { id: "ultra-hd", allowWelcome: serverChosen() && tgPlainHome(ev) });
+  },
+  tgJoin(ev) {
+    return tgHandle(ev);
   },
   tab({ value, arg, state }) {
     const tab = TAB_IDS.includes(value) ? value : TAB_IDS.includes(arg) ? arg : null;

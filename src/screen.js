@@ -1,6 +1,7 @@
 // La pantalla propia (apiVersion 14, vía enhancements) y la sección nativa. La vista es pura: lo cargado vive en memoria
 // y, si el runtime se reinicia, el temporizador `tick` lo vuelve a traer; el estado solo guarda tab, lang, n y fallos.
 // Todo lo que viene del catálogo se descarta si cambia el servidor activo (categorías e ids no coinciden entre servidores).
+import { tgOpen, tgPlainHome, tgDecorate, tgHandle } from "./telegram.js";
 import * as cat from "./catalog.js";
 import { recentEntriesAll, rememberCard } from "./recent.js";
 import { say, twin } from "./i18n.js";
@@ -582,15 +583,16 @@ function mainView(ctx) {
   // real del servidor ocurre antes de reproducir (resolve). Solo se muestra "Verificando…" cuando no hay nada que pintar.
   // Right after the first run's race picked the server (pickedNow) it already answered: the Home's loading layout, not
   // "Verificando…", while its rows load.
-  if (!data && !pickedNow && unitsFor(tab, lang).includes("hcheck") && !isDone("hcheck") && !(state.failed && state.failed.hcheck)) return verifyingView({ device: ctx.device });
+  if (!data && !pickedNow && unitsFor(tab, lang).includes("hcheck") && !isDone("hcheck") && !(state.failed && state.failed.hcheck)) return tgDecorate(verifyingView({ device: ctx.device }), ctx);
   const failed = unitsFor(tab, lang).some((u) => state.failed && state.failed[u]);
-  return browseView({
+  // Telegram (owner's switch, src/telegram.js): the floating button and the welcome pop-up on the browse home, never on the gates above
+  return tgDecorate(browseView({
     tab, data, recent: recentCards || [], country: countryCards || [],
     loading: pendingUnit(state, tab, ctx.device) !== null, failed: !data && failed,
     // Con una pestaña del feed a la vista (Inicio/Películas/Series), se re-baja cada 30 min por si el Action publicó uno nuevo.
     refresh: tab !== "live" && homeFeedData.has(lang),
     device: ctx.device, caps: ctx.caps, insets: ctx.insets,
-  });
+  }), ctx);
 }
 
 export async function screen(ctx) {
@@ -720,11 +722,15 @@ function serverSheet(servers) {
 }
 
 const events = {
-  open({ route, state }) {
+  async open(ev) {
+    const { route, state } = ev;
     if (route && route.name && route.name !== "main") return null;
     newHomeSeed(); // cada entrada reordena el Home, para que no se vea igual que la vez anterior
-    return { state: { tab: tabOf(state, route), lang: wantedLang(state), ...bump(state), failed: null } };
+    const answer = { state: { tab: tabOf(state, route), lang: wantedLang(state), ...bump(state), failed: null } };
+    // The owner's Telegram switch: its welcome only on a plain opening with a server chosen (not under the first-run gates)
+    return tgOpen(answer, ev, { id: "ultra-hd", allowWelcome: serverChosen() && tgPlainHome(ev) });
   },
+  tgJoin(ev) { return tgHandle(ev); },
   tab({ value, arg, state }) {
     const tab = TAB_IDS.includes(value) ? value : TAB_IDS.includes(arg) ? arg : null;
     if (!tab) return null;

@@ -62,6 +62,8 @@ function world({ prefix, feed = true, delta = 0, healthAge = H, recent = [] }) {
   const k = installKino({ routes, storage: {
     srvs: JSON.stringify({ ts: now, list, idx: 0, ok: true, okAt: now - 2 * H, v: 2, mig: 1, chosen: KEY }),
     "srvChosen:v1": "1",
+    // the owner's Telegram switch, a read that failed a moment ago (off, not retried for a minute): the opening asks no network, as the timings here assume
+    tgConfig: JSON.stringify({ at: 0, cfg: null, failAt: now }),
     "panels:v1": JSON.stringify({ v: 1, at: now - 2 * H, g: {}, t: {} }),
     "health:v1": JSON.stringify({ ts: now - healthAge, online: list.map((s) => s.url) }),
     "idx:state": JSON.stringify({ v: 1, src: "", done: true, rev: delta ? R1 : R2, checked: delta ? now - 25 * H : now - H, total: 46000 }),
