@@ -1,0 +1,148 @@
+{
+ "$comment": "Written by the Home pre-armado job of this repo. This branch is force-pushed on every run with the complete current set; it has no history. Each <path>.v2.enc.json is the compressed copy (feed v2: gzip before sealing) of <path>.enc.json.",
+ "v": 1,
+ "at": 1798304150373,
+ "maxAgeMs": 259200000,
+ "files": {
+  "home/1ncpqfq.enc.json": {
+   "builtAt": 1798134767333,
+   "bytes": 214889,
+   "carried": true
+  },
+  "home/1ncpqfq.es-419.enc.json": {
+   "builtAt": 1798134768804,
+   "bytes": 216973,
+   "carried": true
+  },
+  "home/1ncpqfq.es-419.v2.enc.json": {
+   "builtAt": 1798134768804,
+   "bytes": 57225,
+   "carried": true
+  },
+  "home/1ncpqfq.v2.enc.json": {
+   "builtAt": 1798134767333,
+   "bytes": 56917,
+   "carried": true
+  },
+  "home/1ykpmip.enc.json": {
+   "builtAt": 1798304146706,
+   "bytes": 193921
+  },
+  "home/1ykpmip.es-419.enc.json": {
+   "builtAt": 1798304150254,
+   "bytes": 195669
+  },
+  "home/1ykpmip.es-419.v2.enc.json": {
+   "builtAt": 1798304150254,
+   "bytes": 55245
+  },
+  "home/1ykpmip.v2.enc.json": {
+   "builtAt": 1798304146706,
+   "bytes": 55001
+  },
+  "home/caq0l9.enc.json": {
+   "builtAt": 1798134700744,
+   "bytes": 236241,
+   "carried": true
+  },
+  "home/caq0l9.es-419.enc.json": {
+   "builtAt": 1798134702174,
+   "bytes": 239341,
+   "carried": true
+  },
+  "home/caq0l9.es-419.v2.enc.json": {
+   "builtAt": 1798134702174,
+   "bytes": 59721,
+   "carried": true
+  },
+  "home/caq0l9.v2.enc.json": {
+   "builtAt": 1798134700744,
+   "bytes": 59193,
+   "carried": true
+  },
+  "home/ja0f19.enc.json": {
+   "builtAt": 1798304098841,
+   "bytes": 247705
+  },
+  "home/ja0f19.es-419.enc.json": {
+   "builtAt": 1798304136331,
+   "bytes": 249985
+  },
+  "home/ja0f19.es-419.v2.enc.json": {
+   "builtAt": 1798304136331,
+   "bytes": 63417
+  },
+  "home/ja0f19.v2.enc.json": {
+   "builtAt": 1798304098841,
+   "bytes": 62989
+  },
+  "home/vs77vb.enc.json": {
+   "builtAt": 1798134733957,
+   "bytes": 216501,
+   "carried": true
+  },
+  "home/vs77vb.es-419.enc.json": {
+   "builtAt": 1798134735507,
+   "bytes": 218765,
+   "carried": true
+  },
+  "home/vs77vb.es-419.v2.enc.json": {
+   "builtAt": 1798134735507,
+   "bytes": 58325,
+   "carried": true
+  },
+  "home/vs77vb.v2.enc.json": {
+   "builtAt": 1798134733957,
+   "bytes": 57893,
+   "carried": true
+  },
+  "live/1ncpqfq.enc.json": {
+   "builtAt": 1798134772468,
+   "bytes": 33085,
+   "carried": true
+  },
+  "live/1ncpqfq.v2.enc.json": {
+   "builtAt": 1798134772468,
+   "bytes": 4957,
+   "carried": true
+  },
+  "live/1ykpmip.enc.json": {
+   "builtAt": 1798280549528,
+   "bytes": 66533,
+   "carried": true
+  },
+  "live/1ykpmip.v2.enc.json": {
+   "builtAt": 1798280549528,
+   "bytes": 12185,
+   "carried": true
+  },
+  "live/caq0l9.enc.json": {
+   "builtAt": 1798109075501,
+   "bytes": 60085,
+   "carried": true
+  },
+  "live/caq0l9.v2.enc.json": {
+   "builtAt": 1798109075501,
+   "bytes": 14057,
+   "carried": true
+  },
+  "live/ja0f19.enc.json": {
+   "builtAt": 1798304137540,
+   "bytes": 50585
+  },
+  "live/ja0f19.v2.enc.json": {
+   "builtAt": 1798304137540,
+   "bytes": 7357
+  },
+  "live/vs77vb.enc.json": {
+   "builtAt": 1798134739242,
+   "bytes": 41401,
+   "carried": true
+  },
+  "live/vs77vb.v2.enc.json": {
+   "builtAt": 1798134739242,
+   "bytes": 7437,
+   "carried": true
+  }
+ }
+}
