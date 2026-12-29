@@ -1,7 +1,7 @@
 {
   "id": "ultra-hd",
   "name": "Ultra Hd",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "apiVersion": 35,
   "entry": "plugin.js",
   "description": "Películas, series y TV en vivo en Ultra HD.",
@@ -13,166 +13,78 @@
       "insecureHttp": true
     },
     {
-      "host": "966gaddn.com",
+      "host": "aquabonapra.com"
+    },
+    {
+      "host": "line.webtivi.nl",
       "insecureHttp": true
     },
     {
-      "host": "9paday.wtf",
+      "host": "line.onetiviprovision.de.com",
       "insecureHttp": true
     },
     {
-      "host": "alakazoo.xyz",
+      "host": "vod.cam",
       "insecureHttp": true
     },
     {
-      "host": "alexatv.world",
+      "host": "ccf.center",
       "insecureHttp": true
     },
     {
-      "host": "apex-ayoumas.com",
+      "host": "diegotv99.com",
       "insecureHttp": true
     },
     {
-      "host": "ashmedia.site",
+      "host": "ecuatvip.com",
       "insecureHttp": true
     },
     {
-      "host": "avefenixtv.com",
+      "host": "weibplus.is",
       "insecureHttp": true
     },
     {
-      "host": "brumotto00.zapto.org",
+      "host": "tossy.online",
       "insecureHttp": true
     },
     {
-      "host": "capitanhero.com"
-    },
-    {
-      "host": "doubleclicktv.live",
+      "host": "mativis.ddns.net",
       "insecureHttp": true
     },
     {
-      "host": "dreamteev.xyz",
+      "host": "ru7cqsdwg.warstarlive.com",
       "insecureHttp": true
     },
     {
-      "host": "dsaiiiilllliillsad.cdnip.online",
+      "host": "ott-pro.org",
       "insecureHttp": true
     },
     {
-      "host": "eu.kartal38.com",
+      "host": "line.lion-star25.com",
       "insecureHttp": true
     },
     {
-      "host": "fast-smart33.xyz",
+      "host": "210029.net",
       "insecureHttp": true
     },
     {
-      "host": "frido1.live",
+      "host": "nowiretv.ovh",
       "insecureHttp": true
     },
     {
-      "host": "fv99.nesewvp.top",
+      "host": "xppro.online",
       "insecureHttp": true
     },
     {
-      "host": "goodbom.net",
+      "host": "amazing-prada.xyz",
       "insecureHttp": true
     },
     {
-      "host": "hydragold.xyz",
+      "host": "velocitystreams.site",
       "insecureHttp": true
     },
     {
-      "host": "interstellar.salex74.xyz",
-      "insecureHttp": true
-    },
-    {
-      "host": "krplay.eu",
-      "insecureHttp": true
-    },
-    {
-      "host": "line.krishkaz.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "line.tmpes.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "line.zee-ott.xyz",
-      "insecureHttp": true
-    },
-    {
-      "host": "line.zen8kk.xyz",
-      "insecureHttp": true
-    },
-    {
-      "host": "line.znn8.xyz",
-      "insecureHttp": true
-    },
-    {
-      "host": "louismag.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "ltv.ddns.net",
-      "insecureHttp": true
-    },
-    {
-      "host": "lunicaoriginaleapp.giize.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "myultratv.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "neezfaopro.top",
-      "insecureHttp": true
-    },
-    {
-      "host": "nexotvplus.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "pp.tresinl.xyz",
-      "insecureHttp": true
-    },
-    {
-      "host": "reborned.cc",
-      "insecureHttp": true
-    },
-    {
-      "host": "sa.xurvani.cfd",
-      "insecureHttp": true
-    },
-    {
-      "host": "toni-tv.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "topcliente.xyz",
-      "insecureHttp": true
-    },
-    {
-      "host": "vca.easy747.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "vewora.com",
-      "insecureHttp": true
-    },
-    {
-      "host": "vip2.sharkhost.xyz",
-      "insecureHttp": true
-    },
-    {
-      "host": "wickediptv.live",
-      "insecureHttp": true
-    },
-    {
-      "host": "xvisnet.xyz",
+      "host": "ap20.fun",
       "insecureHttp": true
     }
   ],
@@ -413,7 +325,7 @@
   ],
   "signature": {
     "authorKey": "6693946bd5c56196960959c4b9665fad5094374bcb85ddb282f8bf762c835263",
-    "value": "0d50942e047d21650e22d961a4eea117a42b86bdec9cae52ca12ccbfa9b723367a8ca62c67a48f1d2108b7a631ef947dade4d086496f61032a64f87834c9050f"
+    "value": "b29176817e3920c4766772bc28207c5ed40f3faf503f57439098e061a52b80ce90084157e9084c4eea351e4312055175aa6e2581eb6e5e6c50b09fb63ee31e0f"
   },
   "screen": {
     "label": "Ultra Hd",
