@@ -114,6 +114,7 @@
   ],
   "color": "#FF6B00",
   "icon": "icon.png",
+  "screenshots": ["previews/1.jpg", "previews/2.jpg", "previews/3.jpg"],
   "theme": {
     "accent": "#FF6B00",
     "onAccent": "#000000",
