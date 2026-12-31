@@ -2,9 +2,9 @@
 
 Plugin de Kino: películas, series y TV en vivo en Ultra HD. No pide usuario ni contraseña: las credenciales se obtienen solas desde el servicio, y el plugin cambia de servidor si uno falla.
 
-Requiere Kino 0.9.74 o posterior (usa `kino.catalog`).
+Requiere Kino 0.9.94 o posterior.
 
-- **Pantalla propia** (como Xuper): Home con slider y filas, pestañas Películas, Series y En vivo, buscador con historial y página de ajustes.
+- **Pantalla propia:** Home con slider y filas, pestañas Películas, Series y En vivo, buscador con historial y página de ajustes.
 - **Búsqueda instantánea:** un índice de ≈ 46.000 títulos (películas y series) vive en el `kino.catalog` de Kino y se busca ahí, sin recorrer categorías en vivo. Si no está listo, o no hay resultados, se busca en vivo como siempre.
 - **Series:** ficha con temporadas y episodios.
 - **En vivo:** categorías, canales con logo y número, búsqueda de canales y guía de programación (cuando el servidor la publica).
@@ -20,7 +20,7 @@ Requiere Kino 0.9.74 o posterior (usa `kino.catalog`).
 
 ## Cómo funciona el índice
 
-Lo genera a diario un workflow en [kino-plugin-ultrahd-data](https://github.com/xuper-plugin/kino-plugin-ultrahd-data) y lo publica en su rama `data`: un snapshot por trozos (≈ 540 KB comprimido), más los deltas de los últimos 7 días y una `revision`. El plugin (`src/titleIndex.js`):
+Lo genera a diario un proceso automático de [kino-plugin-ultrahd-data](https://github.com/xuper-plugin/kino-plugin-ultrahd-data) y lo publica en su rama `data`: un snapshot por trozos (≈ 540 KB comprimido), más los deltas de los últimos 7 días y una `revision`. El plugin (`src/titleIndex.js`):
 
 1. Guarda en `kino.storage` (texto pequeño) la revisión aplicada.
 2. Al abrir, o pasado un día, pide solo el manifiesto (una petición pequeña). Si ya está en la revisión actual, no descarga nada.
@@ -31,10 +31,6 @@ Lo genera a diario un workflow en [kino-plugin-ultrahd-data](https://github.com/
 Se puebla por etapas cortas: los jobs de Kino no pueden usar `kino.catalog`, así que cada paso corre en un tick de la pantalla (2,5 s como máximo) y el Home y la búsqueda solo dan un empujón de 1,5 s, sin esperar al índice. Los lotes son adaptativos (empiezan en 100 filas y se ajustan a ~300 ms por lote según lo que mida el aparato), los trozos del snapshot son de ≈100 KB y el último trozo descargado se guarda en memoria para no repetirlo al reanudar. Los ajustes muestran el tiempo medio por lote. Los resultados llevan una referencia perezosa (`idx:m:…` / `idx:s:…`): al abrirlos, el id real se pide en vivo solo a las categorías del título.
 
 El catálogo admite 100.000 títulos; si se pasara, el plugin se queda con lo que cupo y lo marca.
-
-## Estado
-
-0.3.11. Verificado con el ejecutor del kit contra el servicio real y la rama `data` publicada: inicio, búsqueda, episodios, categorías y canales en vivo, resolución de películas, episodios y canales, y el índice de extremo a extremo (descarga, volcado, búsqueda, apertura de un resultado). No probado en un aparato. La guía de programación está implementada pero sin verificar con datos reales, porque el servidor probado no tiene. El TMDB al vuelo se probó con un fixture del kit, no con la clave real de Kino.
 
 ## Construir y probar
 
