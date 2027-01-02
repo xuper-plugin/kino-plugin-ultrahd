@@ -1,0 +1,332 @@
+{
+ "$comment": "Written by the Home pre-armado job of this repo. This branch is force-pushed on every run with the complete current set; it has no history. Each <path>.v2.enc.json is the compressed copy (feed v2: gzip before sealing) of <path>.enc.json.",
+ "v": 1,
+ "at": 1798911361538,
+ "maxAgeMs": 259200000,
+ "files": {
+  "home/18zwcer.enc.json": {
+   "builtAt": 1798911070336,
+   "bytes": 193521
+  },
+  "home/18zwcer.es-419.enc.json": {
+   "builtAt": 1798911104271,
+   "bytes": 193813
+  },
+  "home/18zwcer.es-419.v2.enc.json": {
+   "builtAt": 1798911104271,
+   "bytes": 46521
+  },
+  "home/18zwcer.v2.enc.json": {
+   "builtAt": 1798911070336,
+   "bytes": 46405
+  },
+  "home/1ekpjq6.enc.json": {
+   "builtAt": 1798911120300,
+   "bytes": 255605
+  },
+  "home/1ekpjq6.es-419.enc.json": {
+   "builtAt": 1798911132446,
+   "bytes": 257069
+  },
+  "home/1ekpjq6.es-419.v2.enc.json": {
+   "builtAt": 1798911132446,
+   "bytes": 69485
+  },
+  "home/1ekpjq6.v2.enc.json": {
+   "builtAt": 1798911120300,
+   "bytes": 69289
+  },
+  "home/1exrx3x.enc.json": {
+   "builtAt": 1798910902330,
+   "bytes": 80901
+  },
+  "home/1exrx3x.es-419.enc.json": {
+   "builtAt": 1798910902349,
+   "bytes": 82245
+  },
+  "home/1exrx3x.es-419.v2.enc.json": {
+   "builtAt": 1798910902349,
+   "bytes": 12221
+  },
+  "home/1exrx3x.v2.enc.json": {
+   "builtAt": 1798910902330,
+   "bytes": 12109
+  },
+  "home/1ha212l.enc.json": {
+   "builtAt": 1798911023223,
+   "bytes": 231057
+  },
+  "home/1ha212l.es-419.enc.json": {
+   "builtAt": 1798911025050,
+   "bytes": 233325
+  },
+  "home/1ha212l.es-419.v2.enc.json": {
+   "builtAt": 1798911025050,
+   "bytes": 59789
+  },
+  "home/1ha212l.v2.enc.json": {
+   "builtAt": 1798911023223,
+   "bytes": 59325
+  },
+  "home/1k2hh1d.enc.json": {
+   "builtAt": 1798911172639,
+   "bytes": 263125
+  },
+  "home/1k2hh1d.es-419.enc.json": {
+   "builtAt": 1798911214789,
+   "bytes": 264897
+  },
+  "home/1k2hh1d.es-419.v2.enc.json": {
+   "builtAt": 1798911214789,
+   "bytes": 67613
+  },
+  "home/1k2hh1d.v2.enc.json": {
+   "builtAt": 1798911172639,
+   "bytes": 67349
+  },
+  "home/1lvbill.enc.json": {
+   "builtAt": 1798803024798,
+   "bytes": 231341,
+   "carried": true
+  },
+  "home/1lvbill.es-419.enc.json": {
+   "builtAt": 1798803025786,
+   "bytes": 233093,
+   "carried": true
+  },
+  "home/1lvbill.es-419.v2.enc.json": {
+   "builtAt": 1798803025786,
+   "bytes": 62641,
+   "carried": true
+  },
+  "home/1lvbill.v2.enc.json": {
+   "builtAt": 1798803024798,
+   "bytes": 62417,
+   "carried": true
+  },
+  "home/1xgdi2c.enc.json": {
+   "builtAt": 1798911310217,
+   "bytes": 193473
+  },
+  "home/1xgdi2c.es-419.enc.json": {
+   "builtAt": 1798911313561,
+   "bytes": 195225
+  },
+  "home/1xgdi2c.es-419.v2.enc.json": {
+   "builtAt": 1798911313561,
+   "bytes": 54773
+  },
+  "home/1xgdi2c.v2.enc.json": {
+   "builtAt": 1798911310217,
+   "bytes": 54545
+  },
+  "home/8k7dkb.enc.json": {
+   "builtAt": 1798911278314,
+   "bytes": 229657
+  },
+  "home/8k7dkb.es-419.enc.json": {
+   "builtAt": 1798911302436,
+   "bytes": 231385
+  },
+  "home/8k7dkb.es-419.v2.enc.json": {
+   "builtAt": 1798911302436,
+   "bytes": 60657
+  },
+  "home/8k7dkb.v2.enc.json": {
+   "builtAt": 1798911278314,
+   "bytes": 60453
+  },
+  "home/gmssn8.enc.json": {
+   "builtAt": 1798911340385,
+   "bytes": 216769
+  },
+  "home/gmssn8.v2.enc.json": {
+   "builtAt": 1798911340385,
+   "bytes": 57225
+  },
+  "home/ll6l5k.enc.json": {
+   "builtAt": 1798910917178,
+   "bytes": 266941
+  },
+  "home/ll6l5k.es-419.enc.json": {
+   "builtAt": 1798910917930,
+   "bytes": 268877
+  },
+  "home/ll6l5k.es-419.v2.enc.json": {
+   "builtAt": 1798910917930,
+   "bytes": 64625
+  },
+  "home/ll6l5k.v2.enc.json": {
+   "builtAt": 1798910917178,
+   "bytes": 64229
+  },
+  "home/r4bugu.enc.json": {
+   "builtAt": 1798911225879,
+   "bytes": 24285
+  },
+  "home/r4bugu.es-ES.enc.json": {
+   "builtAt": 1798911225885,
+   "bytes": 24493
+  },
+  "home/r4bugu.es-ES.v2.enc.json": {
+   "builtAt": 1798911225885,
+   "bytes": 4229
+  },
+  "home/r4bugu.v2.enc.json": {
+   "builtAt": 1798911225879,
+   "bytes": 4197
+  },
+  "home/vi5v6v.enc.json": {
+   "builtAt": 1798910958156,
+   "bytes": 259761
+  },
+  "home/vi5v6v.es-419.enc.json": {
+   "builtAt": 1798910959327,
+   "bytes": 268877
+  },
+  "home/vi5v6v.es-419.v2.enc.json": {
+   "builtAt": 1798910959327,
+   "bytes": 64625
+  },
+  "home/vi5v6v.v2.enc.json": {
+   "builtAt": 1798910958156,
+   "bytes": 62537
+  },
+  "home/yncpn8.enc.json": {
+   "builtAt": 1798911240374,
+   "bytes": 221645
+  },
+  "home/yncpn8.es-419.enc.json": {
+   "builtAt": 1798911250908,
+   "bytes": 223385
+  },
+  "home/yncpn8.es-419.v2.enc.json": {
+   "builtAt": 1798911250908,
+   "bytes": 57553
+  },
+  "home/yncpn8.v2.enc.json": {
+   "builtAt": 1798911240374,
+   "bytes": 57269
+  },
+  "live/18zwcer.enc.json": {
+   "builtAt": 1798886488585,
+   "bytes": 27773,
+   "carried": true
+  },
+  "live/18zwcer.v2.enc.json": {
+   "builtAt": 1798886488585,
+   "bytes": 4889,
+   "carried": true
+  },
+  "live/1ekpjq6.enc.json": {
+   "builtAt": 1798886510593,
+   "bytes": 54381,
+   "carried": true
+  },
+  "live/1ekpjq6.v2.enc.json": {
+   "builtAt": 1798886510593,
+   "bytes": 8477,
+   "carried": true
+  },
+  "live/1exrx3x.enc.json": {
+   "builtAt": 1798886291273,
+   "bytes": 143641,
+   "carried": true
+  },
+  "live/1exrx3x.v2.enc.json": {
+   "builtAt": 1798886291273,
+   "bytes": 62097,
+   "carried": true
+  },
+  "live/1ha212l.enc.json": {
+   "builtAt": 1798851051890,
+   "bytes": 45993,
+   "carried": true
+  },
+  "live/1ha212l.v2.enc.json": {
+   "builtAt": 1798851051890,
+   "bytes": 9085,
+   "carried": true
+  },
+  "live/1k2hh1d.enc.json": {
+   "builtAt": 1798886586906,
+   "bytes": 55793,
+   "carried": true
+  },
+  "live/1k2hh1d.v2.enc.json": {
+   "builtAt": 1798886586906,
+   "bytes": 7441,
+   "carried": true
+  },
+  "live/1lvbill.enc.json": {
+   "builtAt": 1798803026704,
+   "bytes": 54397,
+   "carried": true
+  },
+  "live/1lvbill.v2.enc.json": {
+   "builtAt": 1798803026704,
+   "bytes": 12201,
+   "carried": true
+  },
+  "live/1xgdi2c.enc.json": {
+   "builtAt": 1798886667312,
+   "bytes": 66533,
+   "carried": true
+  },
+  "live/1xgdi2c.v2.enc.json": {
+   "builtAt": 1798886667312,
+   "bytes": 12185,
+   "carried": true
+  },
+  "live/8k7dkb.enc.json": {
+   "builtAt": 1798886653371,
+   "bytes": 64653,
+   "carried": true
+  },
+  "live/8k7dkb.v2.enc.json": {
+   "builtAt": 1798886653371,
+   "bytes": 8997,
+   "carried": true
+  },
+  "live/ll6l5k.enc.json": {
+   "builtAt": 1798886303001,
+   "bytes": 52953,
+   "carried": true
+  },
+  "live/ll6l5k.v2.enc.json": {
+   "builtAt": 1798886303001,
+   "bytes": 8633,
+   "carried": true
+  },
+  "live/r4bugu.enc.json": {
+   "builtAt": 1798886601560,
+   "bytes": 51425,
+   "carried": true
+  },
+  "live/r4bugu.v2.enc.json": {
+   "builtAt": 1798886601560,
+   "bytes": 7349,
+   "carried": true
+  },
+  "live/vi5v6v.enc.json": {
+   "builtAt": 1798886314266,
+   "bytes": 52953,
+   "carried": true
+  },
+  "live/vi5v6v.v2.enc.json": {
+   "builtAt": 1798886314266,
+   "bytes": 8637,
+   "carried": true
+  },
+  "live/yncpn8.enc.json": {
+   "builtAt": 1798886622695,
+   "bytes": 38229,
+   "carried": true
+  },
+  "live/yncpn8.v2.enc.json": {
+   "builtAt": 1798886622695,
+   "bytes": 7877,
+   "carried": true
+  }
+ }
+}
